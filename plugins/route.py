@@ -1,4 +1,3 @@
-
 from aiohttp import web
 import re
 import math
@@ -18,9 +17,44 @@ from urllib.parse import quote
 
 routes = web.RouteTableDef()
 
+
 @routes.get("/", allow_head=True)
 async def root_route_handler(request):
-    return web.json_response({"status": "ok", "message": "@ftmbotzx_botz"})
+    return web.json_response(
+        {
+            "status": "ok",
+            "brand": "BETA BOT HUB",
+            "channel": "@betabot_hub",
+            "support": "@betabot_support",
+            "version": __version__,
+            "uptime": get_readable_time(time.time() - StartTime),
+            "owner": {
+                "name": "SHIV",
+                "username": "@sukoon_s",
+                "developer_brand": "THE SHIV",
+            },
+            "about": {
+                "name": "BETA BOTS — Movie Streaming, Auto-Filter & REST API Ecosystem",
+                "biography": (
+                    "An enterprise-grade automated Telegram media indexing, high-speed cloud "
+                    "streaming, and TMDB-enriched movie database REST API platform engineered "
+                    "and maintained by SHIV under BETA BOT HUB."
+                ),
+                "capabilities": [
+                    "Ultra-Fast Telegram Auto-Filter & Smart Multi-Language/Quality Search",
+                    "Zero-Downtime Direct Cloud Streaming & Resumable High-Speed Downloads",
+                    "Automated TMDB Metadata, Poster, Rating & Duplicate-Safe Indexing",
+                    "Developer REST API with Real-Time Usage Analytics & Live Web Player",
+                ],
+            },
+            "endpoints": {
+                "website_and_docs": "/site",
+                "api_base": "/api/v1",
+                "admin_panel": "/admin",
+            },
+        }
+    )
+
 
 @routes.get(r"/watch/{path:\S+}", allow_head=True)
 async def watch_handler(request: web.Request):
@@ -44,6 +78,7 @@ async def watch_handler(request: web.Request):
         logging.critical(e.with_traceback(None))
         raise web.HTTPInternalServerError(text=str(e))
 
+
 @routes.get(r"/{path:\S+}", allow_head=True)
 async def stream_handler(request: web.Request):
     try:
@@ -66,7 +101,9 @@ async def stream_handler(request: web.Request):
         logging.critical(e.with_traceback(None))
         raise web.HTTPInternalServerError(text=str(e))
 
+
 class_cache = {}
+
 
 async def media_streamer(request: web.Request, id: int, secure_hash: str):
     range_header = request.headers.get("Range", 0)
@@ -150,6 +187,7 @@ async def media_streamer(request: web.Request, id: int, secure_hash: str):
             "Accept-Ranges": "bytes",
         },
     )
+
 
 async def web_server():
     app = web.Application(client_max_size=30000000)
