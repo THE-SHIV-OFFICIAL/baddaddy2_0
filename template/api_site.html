@@ -84,14 +84,25 @@ input:focus,select:focus{outline:2px solid var(--amber);outline-offset:1px}
 .pager{display:flex;justify-content:space-between;align-items:center;margin-top:18px;color:var(--mute);font-size:14px}
 .note{font-size:13px;color:var(--mute);margin-top:12px}
 #msg{margin-top:14px;font-size:14px}
-/* modal */
-.modal{position:fixed;inset:0;background:rgba(0,0,0,.88);display:none;align-items:center;justify-content:center;padding:18px;z-index:50}
+/* modal — fixed height & bottom bar always visible + fullscreen support */
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;align-items:center;justify-content:center;padding:16px;z-index:50;overflow-y:auto}
 .modal.open{display:flex}
-.stage{width:min(980px,100%);background:#000;border:1px solid var(--line);border-radius:14px;overflow:hidden}
-.stage video{width:100%;max-height:68vh;background:#000;display:block}
-.stage .bar{padding:14px 16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;background:var(--card)}
-.stage .title{font-weight:600}
-.err{color:#ff9d8a;font-size:13px;padding:0 16px 14px;background:var(--card)}
+.stage{width:min(980px,100%);max-height:92vh;display:flex;flex-direction:column;background:#08080a;border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 24px 80px rgba(0,0,0,.85)}
+.stage:fullscreen,.stage:-webkit-full-screen{width:100vw;height:100vh;max-height:100vh;border-radius:0;border:0}
+.stage video{width:100%;flex:1 1 auto;min-height:0;max-height:calc(92vh - 96px);background:#000;display:block;object-fit:contain}
+.stage:fullscreen video,.stage:-webkit-full-screen video{max-height:calc(100vh - 76px)}
+.stage .bar{flex:0 0 auto;padding:12px 16px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;background:var(--card);border-top:1px solid var(--line)}
+.stage .title{font-weight:600;font-size:15px;color:#fff;flex:1 1 200px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stage .bar .row{flex-shrink:0;gap:8px}
+.err{flex:0 0 auto;color:#ff9d8a;font-size:13px;padding:10px 16px;background:#1c1210;border-top:1px solid #5a2a22}
+@media(max-width:640px){
+  .modal{padding:10px}
+  .stage{max-height:94vh}
+  .stage video{max-height:calc(94vh - 126px)}
+  .stage .bar{padding:10px 12px;gap:8px}
+  .stage .title{flex-basis:100%;font-size:14px}
+  .stage .bar .row{width:100%;justify-content:flex-end}
+}
 /* docs */
 .tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
 .tab{background:transparent;border:1px solid var(--line);color:var(--mute);border-radius:8px;padding:6px 12px;font:13px var(--mono);cursor:pointer}
@@ -132,7 +143,8 @@ nav{position:sticky;top:0;z-index:30;padding:12px 18px;margin:8px 0 0;border:1px
 h1{background:linear-gradient(120deg,#fff 20%,#f5d27a 55%,#ff7a5c);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;filter:drop-shadow(0 6px 30px rgba(232,69,44,.35))}
 h1 em{-webkit-text-fill-color:transparent;background:linear-gradient(120deg,#ff5a3c,#f5b301);-webkit-background-clip:text;background-clip:text}
 section{border-top:1px solid rgba(255,255,255,.06)}
-.panel,.fact,.movie,.chartbox,.dcard,.stage .bar,.renew{background:var(--glass);border:1px solid var(--glass-line);backdrop-filter:blur(20px) saturate(150%);-webkit-backdrop-filter:blur(20px) saturate(150%);box-shadow:0 18px 50px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.07)}
+.panel,.fact,.movie,.chartbox,.dcard,.renew{background:var(--glass);border:1px solid var(--glass-line);backdrop-filter:blur(20px) saturate(150%);-webkit-backdrop-filter:blur(20px) saturate(150%);box-shadow:0 18px 50px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.07)}
+.stage .bar{background:#14110f;border-top:1px solid var(--glass-line)}
 .panel{border-radius:22px}
 .renew{background:rgba(232,69,44,.08);border-color:rgba(232,69,44,.35);box-shadow:0 0 40px rgba(232,69,44,.12)}
 pre,.inl,td code{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08)}
@@ -341,15 +353,16 @@ footer{padding:34px 0 50px;color:var(--mute);font-size:14px;border-top:1px solid
 </div>
 
 <div class="modal" id="modal" aria-hidden="true">
-  <div class="stage">
+  <div class="stage" id="stage">
     <video id="video" controls playsinline preload="metadata"></video>
     <div class="err" id="verr" hidden></div>
     <div class="bar">
       <span class="title" id="vtitle"></span>
       <span class="row">
+        <button class="btn ghost sm" id="vfull" type="button">⛶ Fullscreen</button>
         <a class="btn ghost sm" id="vwatch" target="_blank" rel="noopener">Open watch page</a>
         <a class="btn ghost sm" id="vdl" target="_blank" rel="noopener">Download</a>
-        <button class="btn red sm" id="vclose">Close</button>
+        <button class="btn red sm" id="vclose" type="button">Close</button>
       </span>
     </div>
   </div>
@@ -445,10 +458,34 @@ $('#video').addEventListener('error', () => {
   if (!retried && current) { retried = true; return play(current.id, current.name, true, current.poster); }
   showErr('This browser cannot play this file format (MKV/HEVC are common). Use “Open watch page”, Download, or VLC.');
 });
-function closeModal() { const v = $('#video'); v.pause(); v.removeAttribute('src'); v.load(); $('#modal').classList.remove('open'); }
+function toggleFullscreen() {
+  const st = $('#stage'), v = $('#video');
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  if (fsEl) {
+    (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+  } else if (st.requestFullscreen) {
+    st.requestFullscreen().catch(() => { if (v.requestFullscreen) v.requestFullscreen(); });
+  } else if (st.webkitRequestFullscreen) {
+    st.webkitRequestFullscreen();
+  } else if (v.webkitEnterFullscreen) {
+    v.webkitEnterFullscreen();
+  }
+}
+function syncFullscreenBtn() {
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  $('#vfull').textContent = fsEl ? '🗗 Exit Fullscreen' : '⛶ Fullscreen';
+}
+$('#vfull').onclick = toggleFullscreen;
+document.addEventListener('fullscreenchange', syncFullscreenBtn);
+document.addEventListener('webkitfullscreenchange', syncFullscreenBtn);
+function closeModal() {
+  const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+  if (fsEl) { try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (_) {} }
+  const v = $('#video'); v.pause(); v.removeAttribute('src'); v.load(); $('#modal').classList.remove('open');
+}
 $('#vclose').onclick = closeModal;
 $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.fullscreenElement) closeModal(); });
 
 /* ---------- docs samples ---------- */
 const SAMPLES = {
