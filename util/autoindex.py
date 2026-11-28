@@ -182,11 +182,10 @@ class AutoIndex:
         if m.media_group_id:
             key = (m.chat.id, m.media_group_id)
             now = time.time()
-            # purane entries saaf karo
             for k in [k for k, t in self._seen_groups.items() if now - t > 300]:
                 self._seen_groups.pop(k, None)
             if key in self._seen_groups:
-                return  # album pehle hi queue ho chuka hai
+                return
             self._seen_groups[key] = now
             await self._queue.put((m.chat.id, m.id, dest, True))
         else:
@@ -198,13 +197,13 @@ class AutoIndex:
             src, msg_id, dest, is_group = await self._queue.get()
             try:
                 if is_group:
-                    await asyncio.sleep(2)  # album ke saare parts aane do
+                    await asyncio.sleep(2)
                 await self._transfer(src, msg_id, dest, is_group)
                 self.stats["copied"] += 1
             except Exception as e:
                 self.stats["failed"] += 1
                 logger.error(f"AutoIndex transfer failed ({src}/{msg_id} -> {dest}): {e}")
-            await asyncio.sleep(1)  # flood se bachne ke liye halka gap
+            await asyncio.sleep(1.2)
 
     @staticmethod
     async def _is_dup(m: Message) -> bool:
@@ -214,10 +213,13 @@ class AutoIndex:
             return False
         try:
             from database.api_db import api_db
-            from util.api_utils import movie_id_for
-            return await api_db.is_duplicate(media.file_id, getattr(media, "file_name", None) or "",
-                                             m.caption.html if m.caption else None,
-                                             media.file_size, media.file_unique_id)
+            return await api_db.is_duplicate(
+                media.file_id,
+                getattr(media, "file_name", None) or "",
+                m.caption.html if m.caption else None,
+                media.file_size,
+                media.file_unique_id,
+            )
         except Exception as e:
             logger.debug(f"AutoIndex dup check failed: {e}")
             return False
@@ -245,7 +247,6 @@ class AutoIndex:
             except FloodWait as e:
                 await asyncio.sleep(e.value + 1)
             except ChatForwardsRestricted:
-                # Source channel "restrict saving content" hai -> download + re-upload
                 await self._reupload(src, msg_id, dest, is_group)
                 return
         raise RuntimeError("FloodWait retries exhausted")
@@ -282,17 +283,23 @@ class AutoIndex:
                 except OSError:
                     pass
 
-
     # ------------------------------------------------------- full channel index
     @staticmethod
     def _is_video(m: Message) -> bool:
-        if not m or m.empty:
+        if not m or getattr(m, "empty", False):
             return False
         if m.video:
             return True
         doc = m.document
-        return bool(doc and ((doc.mime_type or "").startswith("video/") or
-                             (doc.file_name or "").lower().endswith((".mkv", ".mp4", ".avi", ".webm", ".mov", ".m4v", ".ts"))))
+        return bool(
+            doc
+            and (
+                (doc.mime_type or "").lower().startswith("video/")
+                or (doc.file_name or "").lower().endswith(
+                    (".mkv", ".mp4", ".avi", ".webm", ".mov", ".m4v", ".ts", ".flv")
+                )
+            )
+        )
 
     async def _jobs(self):
         return _col
@@ -304,10 +311,7 @@ class AutoIndex:
     def job_running(self) -> bool:
         return bool(self._job_task and not self._job_task.done())
 
-    async def start_job(self, src: int, dest: int, notify, resume: bool = True) -> dict:
-        """Index EVERY video of `src`: userbot copies them (oldest -> newest) into `dest` (the bot is admin there, so
-        channel.py saves each one with the bot's own file_id + TMDB data in the API). Safe for Telegram limits:
-        100-message pages, 1 copy/sec, FloodWait sleeps, pauses every 40 copies, resumable after restart/stop."""
+    async def start_job(self, src: int, dest: int, notify, resume: bool = True, start_id: int = 1) -> dict:
         if not self.app:
             raise RuntimeError("Userbot login nahi hai")
         if self.job_running:
@@ -319,9 +323,21 @@ class AutoIndex:
         if doc and doc.get("status") in ("stopped", "running", "error") and doc.get("dest") == dest:
             job = doc
             job["last_id"] = max(top, job.get("last_id", 0))
+            if start_id > 1:
+                job["next_id"] = start_id
         else:
-            job = {"_id": f"job:{src}", "src": src, "dest": dest, "next_id": 1, "last_id": top,
-                   "copied": 0, "dup": 0, "skipped": 0, "failed": 0, "scanned": 0}
+            job = {
+                "_id": f"job:{src}",
+                "src": src,
+                "dest": dest,
+                "next_id": max(1, start_id),
+                "last_id": top,
+                "copied": 0,
+                "dup": 0,
+                "skipped": 0,
+                "failed": 0,
+                "scanned": 0,
+            }
         job["status"] = "running"
         self.job = job
         self._job_stop = False
@@ -347,13 +363,18 @@ class AutoIndex:
                 try:
                     msgs = await app.get_messages(src, ids)
                 except FloodWait as e:
-                    await asyncio.sleep(e.value + 1)
+                    await asyncio.sleep(e.value + 2)
                     continue
+
+                if not isinstance(msgs, list):
+                    msgs = [msgs] if msgs else []
+
                 for m in msgs:
                     if self._job_stop:
                         break
                     job["scanned"] += 1
-                    job["next_id"] = m.id + 1 if m and getattr(m, "id", None) else job["next_id"] + 1
+                    if m and getattr(m, "id", None):
+                        job["next_id"] = m.id + 1
                     if not self._is_video(m):
                         job["skipped"] += 1
                         continue
@@ -363,15 +384,19 @@ class AutoIndex:
                     ok = await self._copy_one(m, dest)
                     job["copied" if ok else "failed"] += 1
                     since_pause += 1
-                    await asyncio.sleep(1.1)                     # ~1 copy/sec keeps us far from Telegram's flood limit
+                    await asyncio.sleep(1.2)
                     if since_pause >= 40:
                         since_pause = 0
                         await asyncio.sleep(8)
                     if (job["copied"] + job["failed"]) % 25 == 0:
                         await self._save_job(job)
                         await notify(job, False)
+
                 job["next_id"] = max(job["next_id"], ids[-1] + 1)
                 await self._save_job(job)
+                # Har 100-message batch ke baad 2.5s sleep taaki GetMessages FloodWait na aaye
+                await asyncio.sleep(2.5)
+
             job["status"] = "stopped" if self._job_stop else "done"
         except Exception as e:
             logger.exception("AutoIndex job crashed")
