@@ -7,7 +7,7 @@ import pytz
 from datetime import datetime, timedelta, date, time
 lock = asyncio.Lock()
 from database.users_chats_db import db
-from pyrogram.errors.exceptions.bad_request_400 import MediaEmpty, PhotoInvalidDimensions, WebpageMediaEmpty
+from pyrogram.errors.exceptions.bad_request_400 import MediaEmpty, PhotoInvalidDimensions, WebpageMediaEmpty, WebpageCurlFailed
 from Script import script
 import pyrogram
 from database.connections_mdb import active_connection, all_connections, delete_connection, if_active, make_active, \
@@ -81,6 +81,22 @@ E_WOW = '<emoji id="6190651601439428976">😍</emoji>'
 E_TIME = '<emoji id="5408910404732595664">🕐</emoji>'
 E_PIN = '<emoji id="6100424015111787987">📌</emoji>'
 E_LINK = '<emoji id="5778455936410588193">🔗</emoji>'
+
+
+async def _safe_edit_media(client, message, media_url: str):
+    """Safely edit message media; ignores WebpageCurlFailed/broken PICS URLs."""
+    if not media_url:
+        return
+    try:
+        await client.edit_message_media(
+            message.chat.id,
+            message.id,
+            InputMediaPhoto(media_url),
+        )
+    except (WebpageCurlFailed, MediaEmpty, PhotoInvalidDimensions, WebpageMediaEmpty, MessageNotModified) as e:
+        logger.debug(f"Safe edit media skipped ({media_url}): {e}")
+    except Exception as e:
+        logger.debug(f"Safe edit media ignored: {e}")
 
 
 def generate_random_alphanumeric():
@@ -1428,11 +1444,8 @@ async def cb_handler(client: Client, query: CallbackQuery):
             gtxt = "ɢᴏᴏᴅ ᴇᴠᴇɴɪɴɢ 🌘"
         else:
             gtxt = "ɢᴏᴏᴅ ɴɪɢʜᴛ 🌑"
-        await client.edit_message_media(
-            query.message.chat.id, 
-            query.message.id, 
-            InputMediaPhoto(random.choice(PICS))
-        )
+        if PICS:
+            await _safe_edit_media(client, query.message, random.choice(PICS))
         await query.message.edit_text(
             text=script.START_TXT.format(query.from_user.mention, gtxt, temp.U_NAME, temp.B_NAME),
             reply_markup=reply_markup,
@@ -1624,11 +1637,8 @@ async def cb_handler(client: Client, query: CallbackQuery):
             text="● ● ●"
         )
         reply_markup = InlineKeyboardMarkup(buttons)
-        await client.edit_message_media(
-            query.message.chat.id, 
-            query.message.id, 
-            InputMediaPhoto(random.choice(PICS))
-        )
+        if PICS:
+            await _safe_edit_media(client, query.message, random.choice(PICS))
         await query.message.edit_text(
             text=(script.JSON_TXT),
             reply_markup=reply_markup,
@@ -1639,11 +1649,8 @@ async def cb_handler(client: Client, query: CallbackQuery):
             btn = [[
                     InlineKeyboardButton("⇋ ʙᴀᴄᴋ ⇋", callback_data="help")                    
                   ]]
-            await client.edit_message_media(
-                query.message.chat.id, 
-                query.message.id, 
-                InputMediaPhoto(random.choice(PICS))
-            )
+            if PICS:
+                await _safe_edit_media(client, query.message, random.choice(PICS))
             reply_markup = InlineKeyboardMarkup(btn)
             await query.message.edit_text(
                 text=(script.STICKER_TXT),
@@ -1655,11 +1662,8 @@ async def cb_handler(client: Client, query: CallbackQuery):
                     InlineKeyboardButton("⟸ Bᴀᴄᴋ", callback_data="help"),
                     InlineKeyboardButton("Cᴏɴᴛᴀᴄᴛ", url=OWNER_LNK)
                   ]]
-            await client.edit_message_media(
-                query.message.chat.id, 
-                query.message.id, 
-                InputMediaPhoto(random.choice(PICS))
-            )
+            if PICS:
+                await _safe_edit_media(client, query.message, random.choice(PICS))
             reply_markup = InlineKeyboardMarkup(btn)
             await query.message.edit_text(
                 text=(script.TELE_TXT),
@@ -1671,11 +1675,8 @@ async def cb_handler(client: Client, query: CallbackQuery):
             btn = [[
                     InlineKeyboardButton("⇋ ʙᴀᴄᴋ ⇋", callback_data="help")
                   ]]
-            await client.edit_message_media(
-                query.message.chat.id, 
-                query.message.id, 
-                InputMediaPhoto(random.choice(PICS))
-            )
+            if PICS:
+                await _safe_edit_media(client, query.message, random.choice(PICS))
             reply_markup = InlineKeyboardMarkup(btn)
             await query.message.edit_text(
                 text=(script.FONT_TXT),
@@ -1944,7 +1945,7 @@ async def auto_filter(client, msg, spoll=False):
         )
     imdb = await get_poster(search, file=(files[0]).file_name) if settings["imdb"] else None
     cur_time = datetime.now(pytz.timezone('Asia/Kolkata')).time()
-    time_difference = timedelta(hours=cur_time.hour, minutes=cur_time.minute, seconds=(cur_time.second+(cur_time.microsecond/1000000))) - timedelta(hours=curr_time.hour, minutes=curr_time.minute, seconds=(cur_time.second+(cur_time.microsecond/1000000)))
+    time_difference = timedelta(hours=cur_time.hour, minutes=cur_time.minute, seconds=(cur_time.second+(cur_time.microsecond/1000000))) - timedelta(hours=curr_time.hour, minutes=curr_time.minute, seconds=(curr_time.second+(curr_time.microsecond/1000000)))
     remaining_seconds = "{:.2f}".format(time_difference.total_seconds())
     TEMPLATE = script.IMDB_TEMPLATE_TXT
     if imdb:
