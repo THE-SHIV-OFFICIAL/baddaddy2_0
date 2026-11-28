@@ -119,11 +119,11 @@ async def addindex_cmd(client, message):
     try:
         src = await autoindex.resolve_chat(src_ref)
     except Exception as e:
-        return await message.reply_text(f"❌ Source channel nahi mila: <code>{e}</code>\nUserbot account us channel me hona chahiye.", parse_mode=enums.ParseMode.HTML)
+        return await message.reply_text(f"❌ Source channel nahi mila: <code>{e}</code>\nUserbot account us channel/group me hona chahiye.", parse_mode=enums.ParseMode.HTML)
     try:
         dst = await autoindex.resolve_chat(dst_ref)
     except Exception as e:
-        return await message.reply_text(f"❌ Destination channel nahi mila: <code>{e}</code>\nUserbot account us channel me hona chahiye.", parse_mode=enums.ParseMode.HTML)
+        return await message.reply_text(f"❌ Destination channel nahi mila: <code>{e}</code>\nUserbot aur Bot dono destination me admin hone chahiye.", parse_mode=enums.ParseMode.HTML)
 
     if src.id == dst.id:
         return await message.reply_text("❌ Source aur destination same nahi ho sakte.")
@@ -133,7 +133,7 @@ async def addindex_cmd(client, message):
         f"✅ <b>Route added</b>\n\n"
         f"📥 Source : <b>{src.title}</b> (<code>{src.id}</code>)\n"
         f"📤 Destination : <b>{dst.title}</b> (<code>{dst.id}</code>)\n\n"
-        f"Ab source me aane wali image/video apne aap destination me chali jayegi.",
+        f"Ab source me aane wali video files apne aap destination me transfer hokar DB & API me index ho jayengi.",
         parse_mode=enums.ParseMode.HTML,
     )
 
@@ -180,7 +180,7 @@ async def setsession_cmd(client, message):
         return await client.send_message(message.chat.id, f"❌ Session invalid / login fail: <code>{e}</code>", parse_mode=enums.ParseMode.HTML)
     await client.send_message(
         message.chat.id,
-        f"✅ Userbot login ho gaya: <b>{name}</b>\n\nAb /addindex se source ➜ destination set karo.",
+        f"✅ Userbot login ho gaya: <b>{name}</b>\n\nAb /addindex ya /indexall se source ➜ destination set karo.",
         parse_mode=enums.ParseMode.HTML,
     )
 
@@ -292,7 +292,7 @@ async def _finish_login(client, message, uid: int):
     await client.send_message(
         message.chat.id,
         f"✅ <b>Login successful!</b>\n\nUserbot account: <b>{name}</b>\n\n"
-        f"Ab /addindex <code>&lt;source&gt; &lt;destination&gt;</code> se channels set karo.",
+        f"Ab /addindex ya /indexall <code>&lt;source&gt; &lt;destination&gt;</code> se channels set karo.",
         parse_mode=enums.ParseMode.HTML,
     )
 
@@ -305,25 +305,42 @@ def _progress_bar(pct: int, width: int = 12) -> str:
 
 
 def _job_text(job: dict, final: bool = False) -> str:
+    status = job.get("status")
     head = {
         "running": "⏳ <b>Indexing chal rahi hai...</b>",
         "done": "✅ <b>Indexing complete!</b>",
         "stopped": "⏹ <b>Indexing ruki</b> (/indexall se resume)",
         "error": "❌ <b>Indexing error</b>",
-    }.get(job.get("status"), "ℹ️")
-    done = max(0, job["next_id"] - 1)
-    total = max(job["last_id"], 1)
-    pct = min(100, int(done * 100 / total))
+    }.get(status, "ℹ️")
+
+    scanned = int(job.get("scanned", 0))
+    total_media = int(job.get("total_media", 0))
+
+    if status == "done":
+        pct = 100
+    elif total_media > 0:
+        pct = min(99, int(scanned * 100 / total_media))
+    else:
+        done = max(0, int(job.get("next_id", 1)) - 1)
+        total = max(int(job.get("last_id", 1)), 1)
+        pct = min(99, int(done * 100 / total))
+
     bar = _progress_bar(pct)
+    count_line = (
+        f"📊 Media Scanned : <code>{scanned:,} / {total_media:,}</code>"
+        if total_media > 0
+        else f"📊 Media Scanned : <code>{scanned:,}</code>"
+    )
+
     return (
         f"{head}\n\n"
         f"<code>[{bar}] {pct}%</code>\n"
-        f"📊 Scanned : <code>{done:,} / {job['last_id']:,}</code>\n\n"
+        f"{count_line}\n\n"
         f"📥 Source : <code>{job['src']}</code>\n"
         f"📤 Destination : <code>{job['dest']}</code>\n"
         f"🎬 Index ke liye bheje : <code>{job['copied']}</code>\n"
         f"♻️ Duplicate skip : <code>{job['dup']}</code>\n"
-        f"⏭ Non-video/empty skip : <code>{job['skipped']}</code>\n"
+        f"⏭ Non-video skip : <code>{job['skipped']}</code>\n"
         f"⚠️ Failed : <code>{job['failed']}</code>"
         + (f"\n\n<code>{job.get('error')}</code>" if job.get("error") else "")
     )
@@ -370,28 +387,18 @@ async def indexall_cmd(client, message):
         dst = await autoindex.resolve_chat(dst_ref)
     except Exception as e:
         return await message.reply_text(
-            f"❌ Channel nahi mila: <code>{e}</code>\nUserbot dono channels me hona chahiye.",
+            f"❌ Channel/Group nahi mila: <code>{e}</code>\nUserbot dono chats me hona chahiye.",
             parse_mode=enums.ParseMode.HTML,
         )
 
     if src.id == dst.id:
         return await message.reply_text("❌ Source aur destination same nahi ho sakte.")
 
-    in_channels = (
-        dst.id in CHANNELS
-        or str(dst.id) in [str(c) for c in CHANNELS]
-        or (dst.username and dst.username in CHANNELS)
-    )
-    warn = (
-        ""
-        if in_channels
-        else f"\n\n⚠️ <b>Warning:</b> Destination <code>{dst.id}</code> aapke <code>CHANNELS</code> env me nahi hai — bot usse DB/API me index nahi karega! Pehle env me add karke restart karo."
-    )
     status = await message.reply_text("🚀 Index job shuru ho raha hai...")
 
     async def notify(job, final):
         try:
-            await status.edit_text(_job_text(job, final) + warn, parse_mode=enums.ParseMode.HTML)
+            await status.edit_text(_job_text(job, final), parse_mode=enums.ParseMode.HTML)
             if final:
                 await client.send_message(message.from_user.id, _job_text(job, True), parse_mode=enums.ParseMode.HTML)
         except Exception:
@@ -401,7 +408,7 @@ async def indexall_cmd(client, message):
         job = await autoindex.start_job(src.id, dst.id, notify, resume=resume, start_id=start_id)
     except Exception as e:
         return await status.edit_text(f"❌ {e}")
-    await status.edit_text(_job_text(job) + warn, parse_mode=enums.ParseMode.HTML)
+    await status.edit_text(_job_text(job), parse_mode=enums.ParseMode.HTML)
 
 
 @Client.on_message(filters.command("indexstatus") & PM_ADMIN)
