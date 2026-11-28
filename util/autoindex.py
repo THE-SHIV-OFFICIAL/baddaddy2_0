@@ -1,7 +1,4 @@
-"""Userbot AutoIndex engine.
-
-Owner/admin ke Pyrogram user-session se login karke, source channel(s) me aane wali
-image/video ko automatically destination channel me copy kar deta hai.
+"""Userbot AutoIndex engine with admin-controlled dynamic destinations & fast video indexing.
 
 Config MongoDB me `admin_database.autoindex` collection (doc _id="cfg") me save hota hai:
     {
@@ -14,9 +11,9 @@ import asyncio
 import logging
 import os
 import time
-from typing import Dict, Optional
+from typing import Dict, Optional, Set
 
-from pyrogram import Client, filters
+from pyrogram import Client, enums, filters
 from pyrogram.errors import (
     ChatForwardsRestricted,
     FloodWait,
@@ -35,6 +32,7 @@ _CFG_ID = "cfg"
 
 # Env se bhi session diya ja sakta hai (DB wala session isse priority me hai)
 ENV_SESSION = os.environ.get("USERBOT_SESSION", "").strip()
+VIDEO_EXTS = (".mkv", ".mp4", ".avi", ".webm", ".mov", ".m4v", ".ts", ".flv", ".3gp", ".mpg", ".mpeg")
 
 
 class AutoIndex:
@@ -47,9 +45,18 @@ class AutoIndex:
         self._worker: Optional[asyncio.Task] = None
         self._seen_groups: Dict[tuple, float] = {}  # (chat_id, media_group_id) -> ts
         self.stats = {"copied": 0, "failed": 0, "dup": 0}
-        self.job: Optional[dict] = None             # running full-channel index job (progress info)
+        self.job: Optional[dict] = None             # running full-channel index job
         self._job_task: Optional[asyncio.Task] = None
         self._job_stop = False
+
+    def all_destinations(self) -> Set[int]:
+        """Sirf wahi destinations allow karo jo admin ne /addindex (jab ON ho) ya /indexall se set kiye hain."""
+        dests: Set[int] = set()
+        if self.enabled:
+            dests.update(self.routes.values())
+        if self.job_running and self.job and self.job.get("dest"):
+            dests.add(int(self.job["dest"]))
+        return dests
 
     # ------------------------------------------------------------------ config
     async def _load(self) -> dict:
@@ -160,13 +167,22 @@ class AutoIndex:
 
     # ---------------------------------------------------------------- filter
     @staticmethod
-    def _is_wanted_media(m: Message) -> bool:
-        if m.photo or m.video or m.animation:
+    def _is_video(m: Message) -> bool:
+        if not m or getattr(m, "empty", False):
+            return False
+        if m.video:
             return True
         doc = m.document
-        if doc and doc.mime_type and doc.mime_type.startswith(("video/", "image/")):
-            return True
+        if doc:
+            mime = (doc.mime_type or "").lower()
+            fname = (doc.file_name or "").lower()
+            if mime.startswith("video/") or fname.endswith(VIDEO_EXTS):
+                return True
         return False
+
+    @classmethod
+    def _is_wanted_media(cls, m: Message) -> bool:
+        return cls._is_video(m)
 
     async def _media_filter(self, _, m: Message) -> bool:
         if not self.enabled or not m.chat or m.chat.id not in self.routes:
@@ -265,16 +281,12 @@ class AutoIndex:
                 continue
             try:
                 caption = msg.caption.html if msg.caption else None
-                if msg.photo:
-                    await app.send_photo(dest, path, caption=caption)
-                elif msg.video:
+                if msg.video:
                     await app.send_video(
                         dest, path, caption=caption,
                         duration=msg.video.duration, width=msg.video.width,
                         height=msg.video.height, supports_streaming=True,
                     )
-                elif msg.animation:
-                    await app.send_animation(dest, path, caption=caption)
                 else:
                     await app.send_document(dest, path, caption=caption)
             finally:
@@ -284,26 +296,6 @@ class AutoIndex:
                     pass
 
     # ------------------------------------------------------- full channel index
-    @staticmethod
-    def _is_video(m: Message) -> bool:
-        if not m or getattr(m, "empty", False):
-            return False
-        if m.video:
-            return True
-        doc = m.document
-        return bool(
-            doc
-            and (
-                (doc.mime_type or "").lower().startswith("video/")
-                or (doc.file_name or "").lower().endswith(
-                    (".mkv", ".mp4", ".avi", ".webm", ".mov", ".m4v", ".ts", ".flv")
-                )
-            )
-        )
-
-    async def _jobs(self):
-        return _col
-
     async def job_status(self, src: int) -> Optional[dict]:
         return await _col.find_one({"_id": f"job:{src}"})
 
@@ -316,13 +308,24 @@ class AutoIndex:
             raise RuntimeError("Userbot login nahi hai")
         if self.job_running:
             raise RuntimeError("Ek index job pehle se chal raha hai (/indexstop se roko)")
+
         top = 0
         async for m in self.app.get_chat_history(src, limit=1):
             top = m.id
+
+        try:
+            v_cnt = await self.app.search_messages_count(src, filter=enums.MessagesFilter.VIDEO)
+            d_cnt = await self.app.search_messages_count(src, filter=enums.MessagesFilter.DOCUMENT)
+            total_media = int(v_cnt or 0) + int(d_cnt or 0)
+        except Exception:
+            total_media = 0
+
         doc = await self.job_status(src) if resume else None
         if doc and doc.get("status") in ("stopped", "running", "error") and doc.get("dest") == dest:
             job = doc
             job["last_id"] = max(top, job.get("last_id", 0))
+            if total_media > 0:
+                job["total_media"] = total_media
             if start_id > 1:
                 job["next_id"] = start_id
         else:
@@ -332,6 +335,7 @@ class AutoIndex:
                 "dest": dest,
                 "next_id": max(1, start_id),
                 "last_id": top,
+                "total_media": total_media,
                 "copied": 0,
                 "dup": 0,
                 "skipped": 0,
@@ -358,28 +362,25 @@ class AutoIndex:
         app, src, dest = self.app, job["src"], job["dest"]
         since_pause = 0
         try:
-            while job["next_id"] <= job["last_id"] and not self._job_stop:
-                ids = list(range(job["next_id"], min(job["next_id"] + 100, job["last_id"] + 1)))
-                try:
-                    msgs = await app.get_messages(src, ids)
-                except FloodWait as e:
-                    await asyncio.sleep(e.value + 2)
-                    continue
-
-                if not isinstance(msgs, list):
-                    msgs = [msgs] if msgs else []
-
-                for m in msgs:
+            for media_filter in (enums.MessagesFilter.VIDEO, enums.MessagesFilter.DOCUMENT):
+                if self._job_stop:
+                    break
+                async for m in app.search_messages(src, filter=media_filter):
                     if self._job_stop:
                         break
+                    if m.id < job.get("next_id", 1):
+                        break
                     job["scanned"] += 1
-                    if m and getattr(m, "id", None):
-                        job["next_id"] = m.id + 1
                     if not self._is_video(m):
                         job["skipped"] += 1
+                        if job["scanned"] % 50 == 0:
+                            await notify(job, False)
                         continue
                     if await self._is_dup(m):
                         job["dup"] += 1
+                        if job["scanned"] % 25 == 0:
+                            await self._save_job(job)
+                            await notify(job, False)
                         continue
                     ok = await self._copy_one(m, dest)
                     job["copied" if ok else "failed"] += 1
@@ -388,15 +389,12 @@ class AutoIndex:
                     if since_pause >= 40:
                         since_pause = 0
                         await asyncio.sleep(8)
-                    if (job["copied"] + job["failed"]) % 25 == 0:
+                    if (job["copied"] + job["failed"] + job["dup"]) % 20 == 0:
                         await self._save_job(job)
                         await notify(job, False)
 
-                job["next_id"] = max(job["next_id"], ids[-1] + 1)
-                await self._save_job(job)
-                # Har 100-message batch ke baad 2.5s sleep taaki GetMessages FloodWait na aaye
-                await asyncio.sleep(2.5)
-
+            if not self._job_stop:
+                job["next_id"] = job["last_id"] + 1
             job["status"] = "stopped" if self._job_stop else "done"
         except Exception as e:
             logger.exception("AutoIndex job crashed")
