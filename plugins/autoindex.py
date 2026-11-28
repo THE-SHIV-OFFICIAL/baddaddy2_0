@@ -298,19 +298,149 @@ async def _finish_login(client, message, uid: int):
 
 
 # ------------------------------------------------------------ full channel index
+def _progress_bar(pct: int, width: int = 12) -> str:
+    pct = max(0, min(100, pct))
+    filled = int(round(width * pct / 100))
+    return "▰" * filled + "▱" * (width - filled)
+
+
 def _job_text(job: dict, final: bool = False) -> str:
     head = {
-        "running": "⏳ <b>Indexing chal rahi hai</b>",
-        "done": "✅ <b>Indexing complete</b>",
+        "running": "⏳ <b>Indexing chal rahi hai...</b>",
+        "done": "✅ <b>Indexing complete!</b>",
         "stopped": "⏹ <b>Indexing ruki</b> (/indexall se resume)",
         "error": "❌ <b>Indexing error</b>",
     }.get(job.get("status"), "ℹ️")
-    done = job["next_id"] - 1
-    pct = min(100, int(done * 100 / max(job["last_id"], 1)))
+    done = max(0, job["next_id"] - 1)
+    total = max(job["last_id"], 1)
+    pct = min(100, int(done * 100 / total))
+    bar = _progress_bar(pct)
     return (
         f"{head}\n\n"
+        f"<code>[{bar}] {pct}%</code>\n"
+        f"📊 Scanned : <code>{done:,} / {job['last_id']:,}</code>\n\n"
         f"📥 Source : <code>{job['src']}</code>\n"
         f"📤 Destination : <code>{job['dest']}</code>\n"
-        f"📊 Progress : <code>{done}/{job['last_id']}</code> ({pct}%)\n"
         f"🎬 Index ke liye bheje : <code>{job['copied']}</code>\n"
-        f"♻️ Duplicate skip : <code>{job
+        f"♻️ Duplicate skip : <code>{job['dup']}</code>\n"
+        f"⏭ Non-video/empty skip : <code>{job['skipped']}</code>\n"
+        f"⚠️ Failed : <code>{job['failed']}</code>"
+        + (f"\n\n<code>{job.get('error')}</code>" if job.get("error") else "")
+    )
+
+
+@Client.on_message(filters.command("indexall") & PM_ADMIN)
+async def indexall_cmd(client, message):
+    args = message.command[1:]
+    if not args or len(args) > 3:
+        return await message.reply_text(
+            "Usage: <code>/indexall &lt;source&gt; [destination] [start_id|fresh]</code>\n\n"
+            "Examples:\n"
+            "• <code>/indexall -1001164025429 -1003910381589</code>\n"
+            "• <code>/indexall -1001164025429 -1003910381589 5000</code> (5000th message se start)\n"
+            "• <code>/indexall -1001164025429 -1003910381589 fresh</code> (shuru se reset)",
+            parse_mode=enums.ParseMode.HTML,
+        )
+    if not autoindex.running:
+        return await message.reply_text("❌ Pehle userbot login karo: /login ya /setsession")
+
+    resume = True
+    start_id = 1
+    dst_ref = CHANNELS[0] if CHANNELS else None
+
+    if len(args) == 2:
+        if args[1].lower() == "fresh":
+            resume = False
+        elif args[1].isdigit() and int(args[1]) > 0:
+            start_id = int(args[1])
+        else:
+            dst_ref = _parse_ref(args[1])
+    elif len(args) == 3:
+        dst_ref = _parse_ref(args[1])
+        if args[2].lower() == "fresh":
+            resume = False
+        elif args[2].isdigit() and int(args[2]) > 0:
+            start_id = int(args[2])
+
+    if not dst_ref:
+        return await message.reply_text("❌ Destination channel do ya <code>CHANNELS</code> env set karo.", parse_mode=enums.ParseMode.HTML)
+
+    try:
+        src = await autoindex.resolve_chat(_parse_ref(args[0]))
+        dst = await autoindex.resolve_chat(dst_ref)
+    except Exception as e:
+        return await message.reply_text(
+            f"❌ Channel nahi mila: <code>{e}</code>\nUserbot dono channels me hona chahiye.",
+            parse_mode=enums.ParseMode.HTML,
+        )
+
+    if src.id == dst.id:
+        return await message.reply_text("❌ Source aur destination same nahi ho sakte.")
+
+    in_channels = (
+        dst.id in CHANNELS
+        or str(dst.id) in [str(c) for c in CHANNELS]
+        or (dst.username and dst.username in CHANNELS)
+    )
+    warn = (
+        ""
+        if in_channels
+        else f"\n\n⚠️ <b>Warning:</b> Destination <code>{dst.id}</code> aapke <code>CHANNELS</code> env me nahi hai — bot usse DB/API me index nahi karega! Pehle env me add karke restart karo."
+    )
+    status = await message.reply_text("🚀 Index job shuru ho raha hai...")
+
+    async def notify(job, final):
+        try:
+            await status.edit_text(_job_text(job, final) + warn, parse_mode=enums.ParseMode.HTML)
+            if final:
+                await client.send_message(message.from_user.id, _job_text(job, True), parse_mode=enums.ParseMode.HTML)
+        except Exception:
+            pass
+
+    try:
+        job = await autoindex.start_job(src.id, dst.id, notify, resume=resume, start_id=start_id)
+    except Exception as e:
+        return await status.edit_text(f"❌ {e}")
+    await status.edit_text(_job_text(job) + warn, parse_mode=enums.ParseMode.HTML)
+
+
+@Client.on_message(filters.command("indexstatus") & PM_ADMIN)
+async def indexstatus_cmd(client, message):
+    job = autoindex.job
+    if not job:
+        return await message.reply_text("Koi index job nahi mila.")
+    await message.reply_text(_job_text(job), parse_mode=enums.ParseMode.HTML)
+
+
+@Client.on_message(filters.command("indexstop") & PM_ADMIN)
+async def indexstop_cmd(client, message):
+    if await autoindex.stop_job():
+        await message.reply_text("⏹ Rok raha hu... current file ke baad ruk jayega. Resume: /indexall <source>")
+    else:
+        await message.reply_text("Koi job chal nahi raha.")
+
+
+@Client.on_message(filters.command("apidedupe") & PM_ADMIN)
+async def apidedupe_cmd(client, message):
+    from database.api_db import api_db
+    sts = await message.reply_text("♻️ Duplicates dhundh raha hu...")
+    n = await api_db.dedupe_existing()
+    await sts.edit_text(f"✅ {n} duplicate movie entries hata di gayi (TMDB-matched wali rakhi gayi).")
+
+
+@Client.on_message(filters.command("apienrich") & PM_ADMIN)
+async def apienrich_cmd(client, message):
+    from database.api_db import api_db
+    sts = await message.reply_text("🎞 TMDB poster/name/year/id add ho rahe hain...")
+    total = 0
+    while True:
+        n = await api_db.enrich_pending(40)
+        total += n
+        if not n:
+            break
+        if total % 200 == 0:
+            try:
+                await sts.edit_text(f"🎞 {total} movies done...")
+            except Exception:
+                pass
+    await sts.edit_text(f"✅ {total} movies TMDB se match/check ho gayi.")
