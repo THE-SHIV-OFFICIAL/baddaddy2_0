@@ -73,7 +73,8 @@ class ApiDB:
         await self.movies.create_index('tmdb_checked')
         await self.movies.create_index('name_lc')
         await self.movies.create_index('tokens')            # fast prefix search
-        await self.movies.create_index([('year', -1), ('added_at', -1)])
+        await self.movies.create_index([('year', -1), ('added_at', -1), ('_id', -1)])
+        await self.movies.create_index([('tokens', 1), ('year', -1)])
         await self.movies.create_index([('added_at', -1)])
         try:
             await self.keys.create_index('user_id', unique=True)  # one key per user, enforced by DB
@@ -101,7 +102,15 @@ class ApiDB:
 
     # ------------------------------------------------------------------ movies
     async def _enrich(self, doc, file_name):
-        """Match with TMDB and swap in the clean title / year / id. Never raises."""
+        """Match with TMDB and swap in the verified title / year / id. Never raises."""
+        max_valid_year = utcnow().year + 2
+        if doc.get('year'):
+            try:
+                if int(doc['year']) > max_valid_year or int(doc['year']) < 1900:
+                    doc['year'] = None
+            except (TypeError, ValueError):
+                doc['year'] = None
+
         try:
             from util.tmdb_meta import get_meta
             meta = await get_meta(doc['name'], doc.get('year'), file_name)
@@ -115,7 +124,11 @@ class ApiDB:
                 doc['name'] = meta['tmdb_title']
                 doc['name_lc'] = doc['name'].casefold()
                 doc['tokens'] = name_tokens(doc['name'])
-            doc['year'] = doc.get('year') or meta.get('tmdb_year')
+            if meta.get('tmdb_year'):
+                try:
+                    doc['year'] = int(meta['tmdb_year'])
+                except (TypeError, ValueError):
+                    pass
         return doc
 
     async def upsert_movie(self, file_id, file_name, caption=None, file_size=0, file_type=None, mime_type=None,
@@ -197,7 +210,11 @@ class ApiDB:
                 doc['name'] = meta['tmdb_title']
                 doc['name_lc'] = doc['name'].casefold()
                 doc['tokens'] = name_tokens(doc['name'])
-            doc['year'] = meta.get('tmdb_year') or doc.get('year')
+            if meta.get('tmdb_year'):
+                try:
+                    doc['year'] = int(meta['tmdb_year'])
+                except (TypeError, ValueError):
+                    pass
         else:   # no TMDB match for the new name -> drop the old (wrong) cover instead of keeping it
             unset = {k: '' for k in ('tmdb_id', 'media_type', 'poster', 'backdrop', 'rating', 'votes', 'overview')}
         doc['updated_at'] = utcnow()
@@ -232,7 +249,12 @@ class ApiDB:
         return bool(unique_id) and bool(await self.movies.find_one({'unique_id': unique_id}, {'_id': 1}))
 
     async def enrich_pending(self, batch=40):
-        """Add TMDB poster/name/year/id to old movies that were saved before TMDB matching. Returns count."""
+        """Add TMDB poster/name/year/id to old movies or fix invalid years. Returns count."""
+        max_valid_year = utcnow().year + 2
+        await self.movies.update_many(
+            {'year': {'$gt': max_valid_year}},
+            {'$set': {'year': None, 'tmdb_checked': False}},
+        )
         n = 0
         cur = self.movies.find({'tmdb_checked': {'$ne': True}}, {'name': 1, 'year': 1, 'file_name': 1, 'quality': 1,
                                                                   'file_size': 1}).limit(batch)
@@ -294,7 +316,12 @@ class ApiDB:
             flt['quality'] = quality.lower()
         if language:
             flt['languages'] = {'$regex': '^' + re.escape(language) + '$', '$options': 'i'}
-        total = await self.movies.count_documents(flt)
+
+        if not flt:
+            total = await self.movies.estimated_document_count()
+        else:
+            total = await self.movies.count_documents(flt)
+
         # Latest se Oldest (2026 -> 2025 -> ... -> old), phir newly added pehle
         cur = (
             self.movies.find(flt, {'file_id': 0})
