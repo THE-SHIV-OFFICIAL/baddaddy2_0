@@ -8,6 +8,7 @@ Protected: /api/v1/me  /api/v1/movies  /api/v1/movies/{id}  /api/v1/stream/{id}
 import asyncio
 import logging
 import os
+import re
 import time
 from collections import defaultdict, deque
 from datetime import datetime, timedelta
@@ -25,7 +26,7 @@ api_routes = web.RouteTableDef()
 
 _SITE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'template', 'api_site.html')
 _stream_locks = {}
-_MID_RE = __import__('re').compile(r'^[0-9a-f]{16}$')
+_MID_RE = re.compile(r'^[0-9a-fA-F]{8,32}$')
 
 
 # ------------------------------------------------------------------ helpers
@@ -129,7 +130,7 @@ def protected(handler):
 
 def _movie_json(m, full=False):
     out = {
-        'id': m['_id'],
+        'id': str(m['_id']),
         'name': m.get('name'),
         'year': m.get('year'),
         'quality': m.get('quality'),
@@ -151,11 +152,28 @@ def _movie_json(m, full=False):
     return out
 
 
+def _year_num(m) -> int:
+    try:
+        return int(m.get('year') or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def _int(value, default, lo, hi):
     try:
         return max(lo, min(hi, int(value)))
     except (TypeError, ValueError):
         return default
+
+
+async def _find_movie(mid: str):
+    mid = (mid or '').strip()
+    if not _MID_RE.match(mid):
+        return None
+    m = await api_db.get_movie(mid)
+    if not m and mid.lower() != mid:
+        m = await api_db.get_movie(mid.lower())
+    return m
 
 
 # --------------------------------------------------------------------- CORS
@@ -333,6 +351,7 @@ async def api_movies(request, doc, headers, used):
     items, total = await api_db.search_movies(q=(q.get('q') or q.get('search') or '')[:80], year=year,
                                               quality=(q.get('quality') or '')[:10] or None, language=(q.get('language') or '')[:20] or None,
                                               page=page, limit=limit)
+    items = sorted(items, key=_year_num, reverse=True)
     return _json({'success': True, 'page': page, 'limit': limit, 'total': total,
                   'total_pages': (total + limit - 1) // limit, 'results': [_movie_json(m) for m in items]},
                  headers=headers)
@@ -341,8 +360,7 @@ async def api_movies(request, doc, headers, used):
 @api_routes.get('/api/v1/movies/{id}')
 @protected
 async def api_movie(request, doc, headers, used):
-    mid = request.match_info['id']
-    m = await api_db.get_movie(mid) if _MID_RE.match(mid) else None
+    m = await _find_movie(request.match_info['id'])
     if not m:
         return _error(404, 'movie_not_found', 'No movie found with this id.', headers)
     return _json({'success': True, 'movie': _movie_json(m, full=True)}, headers=headers)
@@ -369,8 +387,7 @@ async def _ensure_stream_message(movie, refresh=False):
 @api_routes.get('/api/v1/stream/{id}')
 @protected
 async def api_stream(request, doc, headers, used):
-    mid = request.match_info['id']
-    m = await api_db.get_movie(mid) if _MID_RE.match(mid) else None
+    m = await _find_movie(request.match_info['id'])
     if not m:
         return _error(404, 'movie_not_found', 'No movie found with this id.', headers)
     try:
@@ -383,7 +400,7 @@ async def api_stream(request, doc, headers, used):
         return _error(502, 'stream_unavailable', 'The stream link could not be created right now. Please try again shortly.', headers)
     safe = quote_plus(name)
     stream = f'{API_PUBLIC_URL}{msg_id}/{safe}?hash={secure_hash}'
-    return _json({'success': True, 'id': m['_id'], 'name': m.get('name'), 'year': m.get('year'),
+    return _json({'success': True, 'id': str(m['_id']), 'name': m.get('name'), 'year': m.get('year'),
                   'mime_type': m.get('mime_type'),
                   'poster': m.get('poster'), 'backdrop': m.get('backdrop'), 'rating': m.get('rating'),
                   'tmdb_id': m.get('tmdb_id'),
