@@ -73,7 +73,7 @@ class ApiDB:
         await self.movies.create_index('tmdb_checked')
         await self.movies.create_index('name_lc')
         await self.movies.create_index('tokens')            # fast prefix search
-        await self.movies.create_index('year')
+        await self.movies.create_index([('year', -1), ('added_at', -1)])
         await self.movies.create_index([('added_at', -1)])
         try:
             await self.keys.create_index('user_id', unique=True)  # one key per user, enforced by DB
@@ -177,7 +177,7 @@ class ApiDB:
     async def admin_update_movie(self, mid, name=None, year=None):
         """Admin 'fix name' tool: store the typed name/year, then let TMDB correct the title + cover again.
         Returns the updated doc (or None if the movie does not exist)."""
-        cur = await self.movies.find_one({'_id': mid})
+        cur = await self.get_movie(mid)
         if not cur:
             return None
         doc = {'name': cur.get('name') or '', 'year': cur.get('year')}
@@ -204,9 +204,9 @@ class ApiDB:
         upd = {'$set': doc}
         if unset:
             upd['$unset'] = unset
-        await self.movies.update_one({'_id': mid}, upd)
+        await self.movies.update_one({'_id': cur['_id']}, upd)
         self._search_cache.clear()
-        return await self.movies.find_one({'_id': mid})
+        return await self.movies.find_one({'_id': cur['_id']})
 
     async def delete_movie_by_id(self, mid):
         self._search_cache.clear()
@@ -262,13 +262,20 @@ class ApiDB:
         self._search_cache.clear()
         return removed
 
-
     async def delete_movie(self, file_id):
         self._search_cache.clear()
         return (await self.movies.delete_one({'file_id': file_id})).deleted_count
 
     async def get_movie(self, mid):
-        return await self.movies.find_one({'_id': mid})
+        mid = str(mid or '').strip()
+        if not mid:
+            return None
+        doc = await self.movies.find_one({'_id': mid})
+        if not doc and mid.lower() != mid:
+            doc = await self.movies.find_one({'_id': mid.lower()})
+        if not doc and mid.upper() != mid:
+            doc = await self.movies.find_one({'_id': mid.upper()})
+        return doc
 
     async def search_movies(self, q=None, year=None, quality=None, language=None, page=1, limit=20):
         ck = (q or '').casefold().strip(), year, (quality or '').lower(), (language or '').lower(), page, limit
@@ -288,7 +295,13 @@ class ApiDB:
         if language:
             flt['languages'] = {'$regex': '^' + re.escape(language) + '$', '$options': 'i'}
         total = await self.movies.count_documents(flt)
-        cur = self.movies.find(flt, {'file_id': 0}).sort([('added_at', -1)]).skip((page - 1) * limit).limit(limit)
+        # Latest se Oldest (2026 -> 2025 -> ... -> old), phir newly added pehle
+        cur = (
+            self.movies.find(flt, {'file_id': 0})
+            .sort([('year', -1), ('added_at', -1), ('_id', -1)])
+            .skip((page - 1) * limit)
+            .limit(limit)
+        )
         result = (await cur.to_list(length=limit), total)
         self._search_cache.set(ck, result)
         return result
@@ -445,7 +458,7 @@ class ApiDB:
             now = utcnow()
             day = now.strftime('%Y-%m-%d')
             inc = {'n': 1, f'ep.{endpoint}': 1, f'h.{now.hour:02d}': 1}
-            if movie_id and re.fullmatch(r'[0-9a-f]{16}', movie_id):
+            if movie_id and re.fullmatch(r'[0-9a-fA-F]{8,32}', str(movie_id)):
                 inc[f'mv.{movie_id}'] = 1
             if query:
                 word = re.sub(r'[^a-z0-9]+', '_', query.casefold()).strip('_')[:24]
