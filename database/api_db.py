@@ -1,5 +1,6 @@
 """MongoDB layer for the Movie API: movies (name/year/id), API keys and payment orders."""
 import logging
+import os
 import re
 import time
 from collections import OrderedDict
@@ -8,7 +9,7 @@ from datetime import datetime, timedelta
 import motor.motor_asyncio
 from pymongo import UpdateOne
 
-from info import (DATABASE_URI, DATABASE_NAME, API_PLANS, API_ACCEPT_LEGACY_KEYS,
+from info import (DATABASE_URI, DATABASE_URI2, DATABASE_NAME, API_PLANS, API_ACCEPT_LEGACY_KEYS,
                   API_KEY_CACHE_TTL, API_SEARCH_CACHE_TTL, API_KEY_SECRET)
 from util.api_utils import (movie_doc, hash_key, movie_id_for, generate_key, key_hint, key_format_ok,
                             name_tokens, dedupe_key, parse_movie, encrypt_key, decrypt_key)
@@ -338,9 +339,15 @@ class ApiDB:
             'stream_msg_id': msg_id, 'stream_hash': secure_hash, 'stream_name': name}})
 
     async def sync_movies(self, *media_models, progress=None):
-        """Backfill every Media/Media2 file into api_movies and drop orphans. Returns (upserted, removed)."""
+        """Backfill every Media/Media2/Media3/Media4 file into api_movies and drop orphans. Returns (upserted, removed)."""
+        from database.ia_filterdb import ALL_MEDIA_MODELS
+        models_to_scan = list(ALL_MEDIA_MODELS)
+        for m in media_models:
+            if m not in models_to_scan:
+                models_to_scan.append(m)
+
         seen, ops, upserted = set(), [], 0
-        for model in media_models:
+        for model in models_to_scan:
             async for d in model.collection.find({}):
                 fid = d['_id']
                 if fid in seen:
@@ -379,7 +386,6 @@ class ApiDB:
         days = int(days or plan['days'])
         now = utcnow()
         old = await self.keys.find_one({'user_id': user_id})
-        # An expired key is NOT dead: it stays valid for renewal. Only revoke / new-key kills it.
         if old and old.get('status') == 'active':
             new_exp = max(old['expires_at'], now) + timedelta(days=days)
             upd = {'plan': plan_key, 'expires_at': new_exp, 'daily_limit': plan['daily_limit'],
@@ -410,7 +416,7 @@ class ApiDB:
                 return raw
 
     async def regenerate(self, user_id):
-        old = await self.keys.find_one({'user_id': user_id, 'status': 'active'})   # expired keys may also get a new key
+        old = await self.keys.find_one({'user_id': user_id, 'status': 'active'})
         if not old:
             return None
         raw = await self._unique_key()
@@ -432,8 +438,7 @@ class ApiDB:
         return await self.keys.find_one({'user_id': user_id})
 
     async def verify_key(self, raw):
-        """-> (doc, error_code). error_code in (None, 'invalid', 'revoked', 'expired').
-        Wrong-shape keys are rejected before touching MongoDB; valid keys are cached a few seconds."""
+        """-> (doc, error_code). error_code in (None, 'invalid', 'revoked', 'expired')."""
         if not key_format_ok(raw, API_ACCEPT_LEGACY_KEYS):
             return None, 'invalid'
         h = hash_key(raw)
@@ -453,10 +458,8 @@ class ApiDB:
         return doc, None
 
     async def hit(self, doc):
-        """Count one request against the daily limit with ONE atomic DB call in the normal case.
-        -> (allowed, used_today)"""
+        """Count one request against the daily limit with ONE atomic DB call in the normal case."""
         today = utcnow().strftime('%Y-%m-%d')
-        # limit always comes from the CURRENT plan, so old keys (stored 2000/20000) become unlimited too. 0 = unlimited
         limit = API_PLANS.get(doc.get('plan'), {}).get('daily_limit', doc['daily_limit'])
         after = {'return_document': True}
         try:
@@ -470,7 +473,6 @@ class ApiDB:
             {'$inc': {'usage_count': 1, 'total_requests': 1}}, **after)
         if r:
             return True, r.get('usage_count', 1)
-        # first request of a new day -> reset counter
         r = await self.keys.find_one_and_update(
             {'_id': doc['_id'], 'usage_date': {'$ne': today}},
             {'$set': {'usage_date': today, 'usage_count': 1}, '$inc': {'total_requests': 1}}, **after)
@@ -527,13 +529,13 @@ class ApiDB:
             values = [per_day.get(l, 0) for l in labels]
         else:
             days = sorted(per_day)
-            if len(days) > 120:                     # long history -> one point per month
+            if len(days) > 120:
                 by_month = Counter()
                 for dy, n in per_day.items():
                     by_month[dy[:7]] += n
                 labels = sorted(by_month)
                 values = [by_month[l] for l in labels]
-            elif days:                              # fill gaps so the line is continuous
+            elif days:
                 start, end = date.fromisoformat(days[0]), date.fromisoformat(today)
                 labels = [(start + timedelta(days=i)).isoformat() for i in range((end - start).days + 1)]
                 values = [per_day.get(l, 0) for l in labels]
@@ -627,11 +629,13 @@ class ApiDB:
         }
 
 
-api_db = ApiDB(DATABASE_URI, DATABASE_NAME)
+# Uses API_DATABASE_URI if set, else DATABASE_URI so existing API keys & movies stay intact
+_API_URI = os.environ.get('API_DATABASE_URI', '').strip() or DATABASE_URI
+api_db = ApiDB(_API_URI, DATABASE_NAME)
 
 
 async def api_drop(file_id):
-    """Call after a file is deleted from Media/Media2 so the API stops listing it (never raises)."""
+    """Call after a file is deleted from Media/Media2/Media3/Media4 so the API stops listing it."""
     try:
         await api_db.delete_movie(file_id)
     except Exception as e:
