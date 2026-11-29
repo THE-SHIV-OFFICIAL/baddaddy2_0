@@ -321,13 +321,17 @@ class AutoIndex:
             total_media = 0
 
         doc = await self.job_status(src) if resume else None
-        if doc and doc.get("status") in ("stopped", "running", "error") and doc.get("dest") == dest:
+        if doc and doc.get("status") in ("stopped", "running", "error", "done") and doc.get("dest") == dest and resume:
             job = doc
             job["last_id"] = max(top, job.get("last_id", 0))
             if total_media > 0:
                 job["total_media"] = total_media
             if start_id > 1:
                 job["next_id"] = start_id
+                job["video_offset_id"] = 0
+                job["doc_offset_id"] = 0
+                job["video_done"] = False
+                job["doc_done"] = False
         else:
             job = {
                 "_id": f"job:{src}",
@@ -341,8 +345,13 @@ class AutoIndex:
                 "skipped": 0,
                 "failed": 0,
                 "scanned": 0,
+                "video_offset_id": 0,
+                "doc_offset_id": 0,
+                "video_done": False,
+                "doc_done": False,
             }
         job["status"] = "running"
+        job.pop("error", None)
         self.job = job
         self._job_stop = False
         await _col.update_one({"_id": job["_id"]}, {"$set": job}, upsert=True)
@@ -361,37 +370,61 @@ class AutoIndex:
     async def _run_job(self, job: dict, notify) -> None:
         app, src, dest = self.app, job["src"], job["dest"]
         since_pause = 0
+        phases = [
+            ("video", enums.MessagesFilter.VIDEO, "video_offset_id", "video_done"),
+            ("doc", enums.MessagesFilter.DOCUMENT, "doc_offset_id", "doc_done"),
+        ]
         try:
-            for media_filter in (enums.MessagesFilter.VIDEO, enums.MessagesFilter.DOCUMENT):
+            for _, media_filter, offset_key, done_key in phases:
                 if self._job_stop:
                     break
-                async for m in app.search_messages(src, filter=media_filter):
+                if job.get(done_key):
+                    continue
+
+                offset_id = int(job.get(offset_key, 0) or 0)
+                search_kwargs = {"filter": media_filter}
+                if offset_id > 0:
+                    search_kwargs["offset_id"] = offset_id
+
+                async for m in app.search_messages(src, **search_kwargs):
                     if self._job_stop:
                         break
                     if m.id < job.get("next_id", 1):
                         break
+
+                    job[offset_key] = m.id
                     job["scanned"] += 1
+
                     if not self._is_video(m):
                         job["skipped"] += 1
                         if job["scanned"] % 50 == 0:
+                            await self._save_job(job)
                             await notify(job, False)
                         continue
+
                     if await self._is_dup(m):
                         job["dup"] += 1
                         if job["scanned"] % 25 == 0:
                             await self._save_job(job)
                             await notify(job, False)
                         continue
+
                     ok = await self._copy_one(m, dest)
                     job["copied" if ok else "failed"] += 1
                     since_pause += 1
                     await asyncio.sleep(1.2)
+
                     if since_pause >= 40:
                         since_pause = 0
                         await asyncio.sleep(8)
+
                     if (job["copied"] + job["failed"] + job["dup"]) % 20 == 0:
                         await self._save_job(job)
                         await notify(job, False)
+
+                if not self._job_stop:
+                    job[done_key] = True
+                    await self._save_job(job)
 
             if not self._job_stop:
                 job["next_id"] = job["last_id"] + 1
