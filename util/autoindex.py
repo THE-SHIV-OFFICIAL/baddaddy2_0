@@ -30,7 +30,6 @@ logger = logging.getLogger("autoindex")
 _col = mdb.db["autoindex"]
 _CFG_ID = "cfg"
 
-# Env se bhi session diya ja sakta hai (DB wala session isse priority me hai)
 ENV_SESSION = os.environ.get("USERBOT_SESSION", "").strip()
 VIDEO_EXTS = (".mkv", ".mp4", ".avi", ".webm", ".mov", ".m4v", ".ts", ".flv", ".3gp", ".mpg", ".mpeg")
 
@@ -381,16 +380,17 @@ class AutoIndex:
                 if job.get(done_key):
                     continue
 
-                offset_id = int(job.get(offset_key, 0) or 0)
-                search_kwargs = {"filter": media_filter}
-                if offset_id > 0:
-                    search_kwargs["offset_id"] = offset_id
+                resume_before_id = int(job.get(offset_key, 0) or 0)
 
-                async for m in app.search_messages(src, **search_kwargs):
+                async for m in app.search_messages(src, filter=media_filter):
                     if self._job_stop:
                         break
                     if m.id < job.get("next_id", 1):
                         break
+
+                    # Fast-skip already scanned messages on resume without passing unsupported offset_id
+                    if resume_before_id > 0 and m.id >= resume_before_id:
+                        continue
 
                     job[offset_key] = m.id
                     job["scanned"] += 1
