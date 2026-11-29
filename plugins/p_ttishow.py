@@ -3,7 +3,7 @@ from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup, CallbackQ
 from pyrogram.errors.exceptions.bad_request_400 import MessageTooLong, PeerIdInvalid
 from info import ADMINS, LOG_CHANNEL, SUPPORT_CHAT, OWNER_LNK, MELCOW_NEW_USERS, MELCOW_VID
 from database.users_chats_db import db, db2
-from database.ia_filterdb import Media, Media2
+from database.ia_filterdb import Media, Media2, Media3, Media4, db as mdb1, db2 as mdb2, db3 as mdb3, db4 as mdb4
 from utils import get_size, temp, get_settings, get_readable_time
 from Script import script
 from pyrogram.errors import ChatAdminRequired
@@ -154,27 +154,43 @@ async def re_enable_chat(bot, message):
     await message.reply("Chat Successfully re-enabled")
 
 
+async def _db_stats(media_cls, db_obj):
+    try:
+        cnt = await media_cls.count_documents()
+        st = await db_obj.command("dbstats")
+        used = st.get("dataSize", 0)
+        free = max(0, 536870912 - used)
+        return cnt, get_size(used), get_size(free)
+    except Exception:
+        return 0, "0.00 Bytes", "0.00 Bytes"
+
+
 @Client.on_message(filters.command('stats') & filters.user(ADMINS))
 async def get_ststs(bot, message):
     rju = await message.reply('ᴀᴄᴄᴇꜱꜱɪɴɢ ꜱᴛᴀᴛᴜꜱ ᴅᴇᴛᴀɪʟꜱ...')
     total_users = await db.total_users_count()
     totl_chats = await db.total_chat_count()
-    premium = await db.all_premium_users()
-    file = await Media.count_documents()
-    size = await db.get_db_size()
-    free = 536870912 - size
-    size = get_size(size)
-    free = get_size(free)
-    files = await Media2.count_documents()
-    size2 = await db2.get_db_size()
-    free2 = 536870912 - size2
-    size2 = get_size(size2)
-    free2 = get_size(free2)
+
+    file1, size1, free1 = await _db_stats(Media, mdb1)
+    file2, size2, free2 = await _db_stats(Media2, mdb2)
+    file3, size3, free3 = await _db_stats(Media3, mdb3)
+    file4, size4, free4 = await _db_stats(Media4, mdb4)
+
+    total_files = int(file1) + int(file2) + int(file3) + int(file4)
     uptime = get_readable_time(time() - botStartTime)
     ram = psutil.virtual_memory().percent
     cpu = psutil.cpu_percent()
-    await rju.edit(script.STATUS_TXT.format(total_users, totl_chats, premium, file, size, free, files, size2, free2, uptime, ram, cpu, (int(file)+int(files)) ))
 
+    await rju.edit(
+        script.STATUS_TXT.format(
+            total_users, totl_chats,
+            file1, size1, free1,
+            file2, size2, free2,
+            file3, size3, free3,
+            file4, size4, free4,
+            uptime, ram, cpu, total_files
+        )
+    )
 
 
 @Client.on_message(filters.command('invite') & filters.user(ADMINS))
@@ -196,7 +212,6 @@ async def gen_invite(bot, message):
 
 @Client.on_message(filters.command('ban') & filters.user(ADMINS))
 async def ban_a_user(bot, message):
-    # https://t.me/GetTGLink/4185
     if len(message.command) == 1:
         return await message.reply('Give me a user id / username')
     r = message.text.split(None)
@@ -263,7 +278,6 @@ async def unban_a_user(bot, message):
     
 @Client.on_message(filters.command('users') & filters.user(ADMINS))
 async def list_users(bot, message):
-    # https://t.me/GetTGLink/4184
     raju = await message.reply('Getting List Of Users')
     users = await db.get_all_users()
     out = "Users Saved In DB Are:\n\n"
