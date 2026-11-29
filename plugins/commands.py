@@ -23,7 +23,7 @@ from pyrogram.errors import (
     SessionPasswordNeeded,
 )
 from pyrogram.types import *
-from database.ia_filterdb import Media, Media2, get_file_details, unpack_new_file_id, get_bad_files
+from database.ia_filterdb import ALL_MEDIA_MODELS, get_file_details, unpack_new_file_id, get_bad_files
 from database.users_chats_db import db, delete_all_msg
 from info import CHANNELS, FSUB_PICS, ADMINS, LOG_CHANNEL, PICS, BATCH_FILE_CAPTION, CUSTOM_FILE_CAPTION, PROTECT_CONTENT, CHNL_LNK, REQST_CHANNEL, GRP_LNK, SUPPORT_CHAT_ID, MAX_B_TN, VERIFY, REACTIONS, HOW_TO_VERIFY, FTMBOTZX_VERIFIED_LOG, FTMBOTZX_MOVIE_UPDATE_CHANNEL_LNK, STREAM_MODE, EMOJI_MODE, OWNER_LNK, DEFAULT_PIC, START_DELETE_TIME, API_ID, API_HASH
 from utils import get_settings, get_size, is_subscribed, save_group_settings, temp, verify_user, check_token, check_verification, get_token, get_shortlink, get_tutorial
@@ -38,13 +38,12 @@ logger = logging.getLogger(__name__)
 
 
 async def cleanup_invalid_media(file_id):
-    """Remove invalid media from database"""
+    """Remove invalid media from all configured databases"""
     try:
-        # Remove from both databases
-        result1 = await Media.collection.delete_many({'file_id': file_id})
-        result2 = await Media2.collection.delete_many({'file_id': file_id})
-        
-        deleted_count = result1.deleted_count + result2.deleted_count
+        deleted_count = 0
+        for model_cls in ALL_MEDIA_MODELS:
+            res = await model_cls.collection.delete_many({'file_id': file_id})
+            deleted_count += res.deleted_count
         await api_drop(file_id)
         if deleted_count > 0:
             logger.info(f"Removed {deleted_count} invalid media entries for file_id: {file_id}")
@@ -88,13 +87,10 @@ async def start(client, message):
             user_profile_pics.append(photo)
             
         if len(user_profile_pics) > 0:
-            # Agar user ki DP hai toh wo set karo
             start_pic = user_profile_pics[0].file_id
         else:
-            # Agar DP nahi hai toh DEFAULT_PIC set karo
             start_pic = DEFAULT_PIC
     except Exception as e:
-        # Kisi bhi error mein (jaise bot start nahi kar paya etc) DEFAULT_PIC set karo
         logger.error(f"Failed to get user DP: {e}")
         start_pic = DEFAULT_PIC
     # --- GET USER PROFILE PIC LOGIC END ---
@@ -106,10 +102,9 @@ async def start(client, message):
                     InlineKeyboardButton('🍁 Update Channel 🍁', url=CHNL_LNK)
                   ]]
         reply_markup = InlineKeyboardMarkup(buttons)
-        # Using the start_pic logic here for group start
         k = await message.reply_photo(photo=start_pic, caption=script.GSTART_TXT.format(message.from_user.mention if message.from_user else message.chat.title, temp.U_NAME, temp.B_NAME), reply_markup=reply_markup)
         asyncio.create_task(auto_delete_message(k, user_msg=message))
-        await asyncio.sleep(2) # 😢 😬 wait a bit, before checking.
+        await asyncio.sleep(2)
         if not await db.get_chat(message.chat.id):
             total=await client.get_chat_members_count(message.chat.id)
             await client.send_message(LOG_CHANNEL, script.LOG_TEXT_G.format(message.chat.title, message.chat.id, total, "Unknown"))       
@@ -124,7 +119,6 @@ async def start(client, message):
         from plugins.api_plans import send_plans
         return await send_plans(client, message)
 
-    # website "Renew" buttons -> t.me/<bot>?start=renew_beta | renew_business : show the key status + plan buttons
     if len(message.command) == 2 and message.command[1].startswith('renew') and message.chat.type == enums.ChatType.PRIVATE:
         from plugins.api_plans import myapi_text, send_plans
         text, markup = await myapi_text(message.from_user.id)
@@ -160,7 +154,7 @@ async def start(client, message):
         await asyncio.sleep(0.4)
         await m.delete()        
         k = await message.reply_photo(
-            photo=start_pic, # Yahan PICS ko start_pic se replace kiya hai
+            photo=start_pic,
             caption=script.START_TXT.format(message.from_user.mention, gtxt, temp.U_NAME, temp.B_NAME),
             reply_markup=reply_markup,
             parse_mode=enums.ParseMode.HTML
@@ -174,7 +168,6 @@ async def start(client, message):
             try:
                 kk, file_id = message.command[1].split("_", 1)
             except ValueError:
-                # Handle case where there's no underscore in the command
                 kk = "getfile"
                 file_id = message.command[1]
             btn.append([InlineKeyboardButton("♻️ ᴛʀʏ ᴀɢᴀɪɴ ♻️", callback_data=f"checksub#{kk}#{file_id}")])
@@ -220,7 +213,7 @@ async def start(client, message):
         await asyncio.sleep(0.4)
         await m.delete()        
         await message.reply_photo(
-            photo=start_pic, # Yahan bhi start_pic use kar rahe hain
+            photo=start_pic,
             caption=script.START_TXT.format(message.from_user.mention, gtxt, temp.U_NAME, temp.B_NAME),
             reply_markup=reply_markup,
             parse_mode=enums.ParseMode.HTML
@@ -274,7 +267,7 @@ async def start(client, message):
             if STREAM_MODE:
                 btn = [
                     [InlineKeyboardButton('🎬 ᴡᴀᴛᴄʜ ɴᴏᴡ', callback_data=f'stream_w:{msg.get("file_id")}'), InlineKeyboardButton('🚀 ꜰᴀsᴛ ᴅᴏᴡɴʟᴏᴀᴅ', callback_data=f'stream_d:{msg.get("file_id")}')],[InlineKeyboardButton('🎬 ᴡᴀᴛᴄʜ ɴᴏᴡ', callback_data=f'stream_w:{file_id}'), InlineKeyboardButton('🚀 ꜰᴀsᴛ ᴅᴏᴡɴʟᴏᴀᴅ', callback_data=f'stream_d:{file_id}')],
-                    [InlineKeyboardButton('📌 ᴊᴏɪɴ ᴜᴘᴅᴀᴛᴇꜱ ᴄʜᴀɴɴᴇʟ 📌', url=FTMBOTZX_MOVIE_UPDATE_CHANNEL_LNK)]  # Keep this line unchanged
+                    [InlineKeyboardButton('📌 ᴊᴏɪɴ ᴜᴘᴅᴀᴛᴇꜱ ᴄʜᴀɴɴᴇʟ 📌', url=FTMBOTZX_MOVIE_UPDATE_CHANNEL_LNK)]
                 ]
             else:
                 btn = [
@@ -500,12 +493,11 @@ async def start(client, message):
             if STREAM_MODE:
                 btn = [
                     [InlineKeyboardButton('🎬 ᴡᴀᴛᴄʜ ɴᴏᴡ', callback_data=f'stream_w:{file_id}'), InlineKeyboardButton('🚀 ꜰᴀsᴛ ᴅᴏᴡɴʟᴏᴀᴅ', callback_data=f'stream_d:{file_id}')],
-                    [InlineKeyboardButton('📌 ᴊᴏɪɴ ᴜᴘᴅᴀᴛᴇꜱ ᴄʜᴀɴɴᴇʟ 📌', url=FTMBOTZX_MOVIE_UPDATE_CHANNEL_LNK)]  # Keep this line unchanged  
+                    [InlineKeyboardButton('📌 ᴊᴏɪɴ ᴜᴘᴅᴀᴛᴇꜱ ᴄʜᴀɴɴᴇʟ 📌', url=FTMBOTZX_MOVIE_UPDATE_CHANNEL_LNK)]
                 ]
             else:
                 btn = [
                     [InlineKeyboardButton('📌 ᴊᴏɪɴ ᴜᴘᴅᴀᴛᴇꜱ ᴄʜᴀɴɴᴇʟ 📌', url=FTMBOTZX_MOVIE_UPDATE_CHANNEL_LNK)]
-                 
                 ]
 
             try:
@@ -519,7 +511,7 @@ async def start(client, message):
             except Exception as e:
                 if "MEDIA_EMPTY" in str(e) or "FILE_REFERENCE_EXPIRED" in str(e):
                     logger.error(f"Media empty error for allfiles file_id {file_id}: {e}")
-                    continue  # Skip this file and continue with others
+                    continue
                 else:
                     logger.error(f"Error sending allfiles media: {e}")
                     continue
@@ -586,8 +578,7 @@ async def start(client, message):
             if STREAM_MODE:
                 btn = [
                     [InlineKeyboardButton('🎬 ᴡᴀᴛᴄʜ ɴᴏᴡ', callback_data=f'stream_w:{file_id}'), InlineKeyboardButton('🚀 ꜰᴀsᴛ ᴅᴏᴡɴʟᴏᴀᴅ', callback_data=f'stream_d:{file_id}')],
-                    [InlineKeyboardButton('📌 ᴊᴏɪɴ ᴜᴘᴅᴀᴛᴇꜱ ᴄʜᴀɴɴᴇʟ 📌', url=FTMBOTZX_MOVIE_UPDATE_CHANNEL_LNK)]  # Keep this line unchanged
-             
+                    [InlineKeyboardButton('📌 ᴊᴏɪɴ ᴜᴘᴅᴀᴛᴇꜱ ᴄʜᴀɴɴᴇʟ 📌', url=FTMBOTZX_MOVIE_UPDATE_CHANNEL_LNK)]
                 ]
             else:
                 btn = [
@@ -664,7 +655,7 @@ async def start(client, message):
     if STREAM_MODE:
         btn = [
             [InlineKeyboardButton('🎬 ᴡᴀᴛᴄʜ ɴᴏᴡ', callback_data=f'stream_w:{file_id}'), InlineKeyboardButton('🚀 ꜰᴀsᴛ ᴅᴏᴡɴʟᴏᴀᴅ', callback_data=f'stream_d:{file_id}')],
-            [InlineKeyboardButton('📌 ᴊᴏɪɴ ᴜᴘᴅᴀᴛᴇꜱ ᴄʜᴀɴɴᴇʟ 📌', url=FTMBOTZX_MOVIE_UPDATE_CHANNEL_LNK)]  # Keep this line unchanged
+            [InlineKeyboardButton('📌 ᴊᴏɪɴ ᴜᴘᴅᴀᴛᴇꜱ ᴄʜᴀɴɴᴇʟ 📌', url=FTMBOTZX_MOVIE_UPDATE_CHANNEL_LNK)]
         ]
     else:
         btn = [
@@ -739,7 +730,7 @@ async def log_file(bot, message):
 
 @Client.on_message(filters.command('delete') & filters.user(ADMINS))
 async def delete(bot, message):
-    """Delete file from database"""
+    """Delete file from all configured databases"""
     reply = message.reply_to_message
     if reply and reply.media:
         msg = await message.reply("Pʀᴏᴄᴇssɪɴɢ...⏳", quote=True)
@@ -757,51 +748,38 @@ async def delete(bot, message):
     
     file_id, file_ref = unpack_new_file_id(media.file_id)
     await api_drop(file_id)
-    if await Media.count_documents({'file_id': file_id}):
-        result = await Media.collection.delete_one({
-            '_id': file_id,
-        })
-    else:
-        result = await Media2.collection.delete_one({
-            '_id': file_id,
-        })
-    if result.deleted_count:
-        await msg.edit('Fɪʟᴇ ɪs sᴜᴄᴄᴇssғᴜʟʟʏ ᴅᴇʟᴇᴛᴇᴅ ғʀᴏᴍ ᴅᴀᴛᴀʙᴀsᴇ ✅')
-    else:
+
+    deleted = False
+    for model_cls in ALL_MEDIA_MODELS:
+        res = await model_cls.collection.delete_one({'_id': file_id})
+        if res.deleted_count:
+            deleted = True
+
+    if not deleted:
         file_name = re.sub(r"(_|\-|\.|\+)", " ", str(media.file_name))
-        result = await Media.collection.delete_many({
-            'file_name': file_name,
-            'file_size': media.file_size,
-            'mime_type': media.mime_type
-            })
-        if result.deleted_count:
-            await msg.edit('Fɪʟᴇ ɪs sᴜᴄᴄᴇssғᴜʟʟʏ ᴅᴇʟᴇᴛᴇᴅ ғʀᴏᴍ ᴅᴀᴛᴀʙᴀsᴇ ✅')
-        else:
-            result = await Media2.collection.delete_many({
+        for model_cls in ALL_MEDIA_MODELS:
+            res = await model_cls.collection.delete_many({
                 'file_name': file_name,
                 'file_size': media.file_size,
                 'mime_type': media.mime_type
             })
-            if result.deleted_count:
-                await msg.edit('Fɪʟᴇ ɪs sᴜᴄᴄᴇssғᴜʟʟʏ ᴅᴇʟᴇᴛᴇᴅ ғʀᴏᴍ ᴅᴀᴛᴀʙᴀsᴇ')
-            else:
-                result = await Media.collection.delete_many({
-                    'file_name': media.file_name,
-                    'file_size': media.file_size,
-                    'mime_type': media.mime_type
-                })
-                if result.deleted_count:
-                    await msg.edit('Fɪʟᴇ ɪs sᴜᴄᴄᴇssғᴜʟʟʏ ᴅᴇʟᴇᴛᴇᴅ ғʀᴏᴍ ᴅᴀᴛᴀʙᴀsᴇ ✅')
-                else:
-                    result = await Media2.collection.delete_many({
-                        'file_name': media.file_name,
-                        'file_size': media.file_size,
-                        'mime_type': media.mime_type
-                    })
-                    if result.deleted_count:
-                        await msg.edit('Fɪʟᴇ ɪs sᴜᴄᴄᴇssғᴜʟʟʏ ᴅᴇʟᴇᴛᴇᴅ ғʀᴏᴍ ᴅᴀᴛᴀʙᴀsᴇ ✅')
-                    else:
-                        await msg.edit('Fɪʟᴇ ɴᴏᴛ ғᴏᴜɴᴅ ɪɴ ᴅᴀᴛᴀʙᴀsᴇ ❌')
+            if res.deleted_count:
+                deleted = True
+
+    if not deleted:
+        for model_cls in ALL_MEDIA_MODELS:
+            res = await model_cls.collection.delete_many({
+                'file_name': media.file_name,
+                'file_size': media.file_size,
+                'mime_type': media.mime_type
+            })
+            if res.deleted_count:
+                deleted = True
+
+    if deleted:
+        await msg.edit('Fɪʟᴇ ɪs sᴜᴄᴄᴇssғᴜʟʟʏ ᴅᴇʟᴇᴛᴇᴅ ғʀᴏᴍ ᴅᴀᴛᴀʙᴀsᴇ ✅')
+    else:
+        await msg.edit('Fɪʟᴇ ɴᴏᴛ ғᴏᴜɴᴅ ɪɴ ᴅᴀᴛᴀʙᴀsᴇ ❌')
 
 
 @Client.on_message(filters.command('deleteall') & filters.user(ADMINS))
@@ -828,8 +806,8 @@ async def delete_all_index(bot, message):
 
 @Client.on_callback_query(filters.regex(r'^autofilter_delete'))
 async def delete_all_index_confirm(bot, message):
-    await Media.collection.drop()
-    await Media2.collection.drop()
+    for model_cls in ALL_MEDIA_MODELS:
+        await model_cls.collection.drop()
     await message.answer("Eᴠᴇʀʏᴛʜɪɴɢ's Gᴏɴᴇ")
     await message.message.edit('ꜱᴜᴄᴄᴇꜱꜱꜰᴜʟʟʏ ᴅᴇʟᴇᴛᴇᴅ ᴀʟʟ ɪɴᴅᴇxᴇᴅ ꜰɪʟᴇꜱ ✅')
 
@@ -879,7 +857,6 @@ async def settings(client, message):
         await save_group_settings(grp_id, 'max_btn', False)
         settings = await get_settings(grp_id)
     
-    # Ensure all required keys exist in settings
     required_keys = {
         'button': True,
         'botpm': True, 
@@ -898,7 +875,6 @@ async def settings(client, message):
         if key not in settings:
             await save_group_settings(grp_id, key, default_value)
     
-    # Refresh settings after adding missing keys
     settings = await get_settings(grp_id)
     if 'is_shortlink' not in settings.keys():
         await save_group_settings(grp_id, 'is_shortlink', False)
