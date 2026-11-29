@@ -51,9 +51,6 @@ AUTH_CHANNEL = [int(fch) if id_pattern.search(fch) else fch for fch in environ.g
 MULTI_FSUB = [int(channel_id) for channel_id in environ.get('MULTI_FSUB', '-1001957497326 -1004300281255 -1006044415882').split() if re.match(r'^-?\d+$', channel_id)]  # Channel for force sub (make sure bot is admin)
 
 # Must-join list. Format: "chat_id:normal chat_id:request ..."
-#  normal  -> user must be a member of that group/channel
-#  request -> user only needs to SEND a join request (bot records it, never approves it)
-# Bot must be admin (with "invite users" right) in every listed chat.
 def _parse_force_sub(raw):
     result = {}
     for item in raw.split():
@@ -67,27 +64,29 @@ REQUEST_FSUB_CHATS = [cid for cid, mode in MAGIC_FORCE_SUB.items() if mode == 'r
 
 
 # ============================
-# MongoDB Configuration
+# MongoDB Configuration (4 Databases Support)
 # ============================
 DATABASE_URI = environ.get('DATABASE_URI', '')
 DATABASE_URI2 = environ.get('DATABASE_URI2', '')
+DATABASE_URI3 = environ.get('DATABASE_URI3', '')
+DATABASE_URI4 = environ.get('DATABASE_URI4', '')
 DATABASE_NAME = environ.get('DATABASE_NAME', "shiv")
 COLLECTION_NAME = environ.get('COLLECTION_NAME', 'meher')
 
 # ============================
 # Movie Notification & Update Settings
 # ============================
-FTMBOTZX_MOVIE_UPDATE_NOTIFICATION = is_enabled(environ.get('FTMBOTZX_MOVIE_UPDATE_NOTIFICATION', 'False'), False)  # Notification On (True) / Off (False)
-FTMBOTZX_IMAGE_FETCH = is_enabled(environ.get('FTMBOTZX_IMAGE_FETCH', 'True'), True)  # On (True) / Off (False)
+FTMBOTZX_MOVIE_UPDATE_NOTIFICATION = is_enabled(environ.get('FTMBOTZX_MOVIE_UPDATE_NOTIFICATION', 'False'), False)
+FTMBOTZX_IMAGE_FETCH = is_enabled(environ.get('FTMBOTZX_IMAGE_FETCH', 'True'), True)
 CAPTION_LANGUAGES = ["Bhojpuri", "Hindi", "Bengali", "Tamil", "English", "Bangla", "Telugu", "Malayalam", "Kannada", "Marathi", "Punjabi", "Bengoli", "Gujrati", "Korean", "Gujarati", "Spanish", "French", "German", "Chinese", "Arabic", "Portuguese", "Russian", "Japanese", "Odia", "Assamese", "Urdu"]
 
 # ============================
 # Verification Settings
 # ============================
-VERIFY = is_enabled(environ.get('VERIFY', 'False'), False)  # Verification On (True) / Off (False)
-FTMBOTZX_VERIFY_EXPIRE = int(environ.get('FTMBOTZX_VERIFY_EXPIRE', 48))  # Add time in hours
-FTMBOTZX_VERIFIED_LOG = int(environ.get('FTMBOTZX_VERIFIED_LOG', '-1002120758420'))  # Log channel id (make sure bot is admin)
-HOW_TO_VERIFY = environ.get('HOW_TO_VERIFY', 'https://t.me/sukoon_s')  # How to open tutorial link for verification
+VERIFY = is_enabled(environ.get('VERIFY', 'False'), False)
+FTMBOTZX_VERIFY_EXPIRE = int(environ.get('FTMBOTZX_VERIFY_EXPIRE', 48))
+FTMBOTZX_VERIFIED_LOG = int(environ.get('FTMBOTZX_VERIFIED_LOG', '-1002120758420'))
+HOW_TO_VERIFY = environ.get('HOW_TO_VERIFY', 'https://t.me/sukoon_s')
 
 # ============================
 # Link Shortener Configuration
@@ -95,7 +94,7 @@ HOW_TO_VERIFY = environ.get('HOW_TO_VERIFY', 'https://t.me/sukoon_s')  # How to 
 IS_SHORTLINK = is_enabled(environ.get('IS_SHORTLINK', 'False'), False)
 SHORTLINK_URL = environ.get('SHORTLINK_URL', 'modijiurl.com')
 SHORTLINK_API = environ.get('SHORTLINK_API', '')
-TUTORIAL = environ.get('TUTORIAL', 'https://t.me/Movie_box_update/187')  # Tutorial video link for opening shortlink website
+TUTORIAL = environ.get('TUTORIAL', 'https://t.me/Movie_box_update/187')
 IS_TUTORIAL = is_enabled(environ.get('IS_TUTORIAL', 'False'), False)
 
 # ============================
@@ -105,7 +104,7 @@ GRP_LNK = environ.get('GRP_LNK', 'https://t.me/movie_req_premium')
 CHNL_LNK = environ.get('CHNL_LNK', 'https://t.me/betabot_hub')
 OWNER_LNK = environ.get('OWNER_LNK', '@sukoon_s')
 FTMBOTZX_MOVIE_UPDATE_CHANNEL_LNK = environ.get('UPDATE_CHANNEL_LNK', 'https://t.me/betabot_hub')
-OWNERID = int(os.environ.get('OWNERID', '8418584090'))  # Replace with the actual admin ID
+OWNERID = int(os.environ.get('OWNERID', '8418584090'))
 
 # ============================
 # User Configuration
@@ -116,23 +115,23 @@ AUTH_USERS = (auth_users + ADMINS) if auth_users else []
 # ============================
 # Miscellaneous Configuration
 # ============================
-NO_RESULTS_MSG = is_enabled(environ.get('NO_RESULTS_MSG', 'True'), True)  # True if you want no results messages in Log Channel
+NO_RESULTS_MSG = is_enabled(environ.get('NO_RESULTS_MSG', 'True'), True)
 MAX_B_TN = environ.get("MAX_B_TN", "8")
 MAX_BTN = is_enabled((environ.get('MAX_BTN', "True")), True)
 PORT = environ.get("PORT", "8080")
 MSG_ALRT = environ.get('MSG_ALRT', 'Made with love 😘 by @sukoon_s . Share & Support Us ♥️')
-SUPPORT_CHAT = environ.get('SUPPORT_CHAT', 'https://t.me/movie_req_premium')  # Support group link (make sure bot is admin)
+SUPPORT_CHAT = environ.get('SUPPORT_CHAT', 'https://t.me/movie_req_premium')
 P_TTI_SHOW_OFF = is_enabled((environ.get('P_TTI_SHOW_OFF', "True")), True)
 IMDB = is_enabled((environ.get('IMDB', "True")), True)
 TMDB_API_KEY = environ.get("TMDB_API_KEY", "")
 TMDB_POSTER = is_enabled((environ.get('TMDB_POSTER', "True")), True)
 POSTER_SPOILER = is_enabled((environ.get('POSTER_SPOILER', "True")), True)
-DELETE_TIME = int(environ.get("DELETE_TIME", "420"))  # search result auto-delete (7 min)
-START_DELETE_TIME = int(environ.get("START_DELETE_TIME", "600"))  # /start message auto-delete (10 min)
+DELETE_TIME = int(environ.get("DELETE_TIME", "420"))
+START_DELETE_TIME = int(environ.get("START_DELETE_TIME", "600"))
 AUTO_FFILTER = is_enabled((environ.get('AUTO_FFILTER', "True")), True)
 AUTO_DELETE = is_enabled((environ.get('AUTO_DELETE', "True")), True)
-AUTO_DELETE_ENABLED = is_enabled((environ.get('AUTO_DELETE_ENABLED', "False")), False)  # Auto delete bot messages after 30 seconds
-SINGLE_BUTTON = is_enabled((environ.get('SINGLE_BUTTON', "True")), True) # pm & Group button or link mode (True) / Off (False)
+AUTO_DELETE_ENABLED = is_enabled((environ.get('AUTO_DELETE_ENABLED', "False")), False)
+SINGLE_BUTTON = is_enabled((environ.get('SINGLE_BUTTON', "True")), True)
 CUSTOM_FILE_CAPTION = environ.get("CUSTOM_FILE_CAPTION", f"{script.CAPTION}")
 BATCH_FILE_CAPTION = environ.get("BATCH_FILE_CAPTION", CUSTOM_FILE_CAPTION)
 IMDB_TEMPLATE = environ.get("IMDB_TEMPLATE", f"{script.IMDB_TEMPLATE_TXT}")
@@ -145,8 +144,8 @@ FILE_STORE_CHANNEL = [int(ch) for ch in (environ.get('FILE_STORE_CHANNEL', '-100
 MELCOW_NEW_USERS = is_enabled((environ.get('MELCOW_NEW_USERS', "True")), True)
 PROTECT_CONTENT = is_enabled((environ.get('PROTECT_CONTENT', "False")), False)
 PUBLIC_FILE_STORE = is_enabled((environ.get('PUBLIC_FILE_STORE', "False")), False)
-PM_SEARCH = is_enabled(environ.get('PM_SEARCH', 'True'), True)  # PM Search On (True) / Off (False)
-EMOJI_MODE = is_enabled(environ.get('EMOJI_MODE', 'False'), False)  # Emoji status On (True) / Off (False)
+PM_SEARCH = is_enabled(environ.get('PM_SEARCH', 'True'), True)
+EMOJI_MODE = is_enabled(environ.get('EMOJI_MODE', 'False'), False)
 
 # ============================
 # Thumbnail Branding
@@ -171,7 +170,7 @@ SEASONS = ["season 1" , "season 2" , "season 3" , "season 4", "season 5" , "seas
 # Server & Web Configuration
 # ============================
 
-STREAM_MODE = is_enabled(environ.get('STREAM_MODE', 'False'), False) # Set Stream mode True or False
+STREAM_MODE = is_enabled(environ.get('STREAM_MODE', 'False'), False)
 
 NO_PORT = is_enabled(environ.get('NO_PORT', 'False'), False)
 APP_NAME = None
@@ -188,7 +187,7 @@ WORKERS = int(environ.get('WORKERS', '4'))
 SESSION_NAME = str(environ.get('SESSION_NAME', 'BETABBOTS'))
 MULTI_CLIENT = False
 name = str(environ.get('name', 'BETABOT'))
-PING_INTERVAL = int(environ.get("PING_INTERVAL", "1200"))  # 20 minutes
+PING_INTERVAL = int(environ.get("PING_INTERVAL", "1200"))
 if 'DYNO' in environ:
     ON_HEROKU = True
     APP_NAME = str(getenv('APP_NAME'))
@@ -210,62 +209,57 @@ REACTIONS = ["❤️", "🔥", "😍", "😂", "😮", "😢", "😡", "👍", "
 # ============================
 FTM_GAMMA_MODE = is_enabled(environ.get('FTM_GAMMA_MODE', 'True'), True)
 
-  
-
-
 # ============================
 # Command admin
 # ============================
 commands = [
     """• /system - <code>sʏsᴛᴇᴍ ɪɴғᴏʀᴍᴀᴛɪᴏɴ</code>
-• /del_msg - <code>ʀᴇᴍᴏᴠᴇ ғɪʟᴇ ɴᴀᴍᴇ ᴄᴏʟʟᴇᴄᴛɪᴏɴ ɴᴏтɪғɪᴄᴀᴛɪᴏн...</code>
-• /movie_update - <code>ᴏɴ ᴏғғ ᴀᴄᴄᴏʀᴅɪɴɢ ʏᴏᴜʀ ɴᴇᴇᴅᴇᴅ...</code>
-• /pm_search - <code>ᴘᴍ sᴇᴀʀᴄʜ ᴏɴ ᴏғғ ᴀᴄᴄᴏʀᴅɪɴɢ ʏᴏᴜʀ ɴᴇᴇᴅᴇᴅ...</code>
-• /logs - <code>ɢᴇᴛ ᴛʜᴇ ʀᴇᴄᴇɴᴛ ᴇʀʀᴏʀꜱ.</code>
-• /delete - <code>ᴅᴇʟᴇᴛᴇ ᴀ ꜱᴘᴇᴄɪꜰɪᴄ ꜰɪʟᴇ ꜰʀᴏᴍ ᴅʙ.</code>
-• /users - <code>ɢᴇᴛ ʟɪꜱᴛ ᴏꜰ ᴍʏ ᴜꜱᴇʀꜱ ᴀɴᴅ ɪᴅꜱ.</code>
-• /chats - <code>ɢᴇᴛ ʟɪꜱᴛ ᴏꜰ ᴍʏ ᴄʜᴀᴛꜱ ᴀɴᴅ ɪᴅꜱ.</code>
-• /leave  - <code>ʟᴇᴀᴠᴇ ꜰʀᴏᴍ ᴀ ᴄʜᴀᴛ.</code>
-• /disable  -  <code>ᴅɪꜱᴀʙʟᴇ ᴀ ᴄʜᴀᴛ.</code>""",
+- /del_msg - <code>ʀᴇᴍᴏᴠᴇ ғɪʟᴇ ɴᴀᴍᴇ ᴄᴏʟʟᴇᴄᴛɪᴏɴ ɴᴏтɪғɪᴄᴀᴛɪᴏн...</code>
+- /movie_update - <code>ᴏɴ ᴏғғ ᴀᴄᴄᴏʀᴅɪɴɢ ʏᴏᴜʀ ɴᴇᴇᴅᴇᴅ...</code>
+- /pm_search - <code>ᴘᴍ sᴇᴀʀᴄʜ ᴏɴ ᴏғғ ᴀᴄᴄᴏʀᴅɪɴɢ ʏᴏᴜʀ ɴᴇᴇᴅᴇᴅ...</code>
+- /logs - <code>ɢᴇᴛ ᴛʜᴇ ʀᴇᴄᴇɴᴛ ᴇʀʀᴏʀꜱ.</code>
+- /delete - <code>ᴅᴇʟᴇᴛᴇ ᴀ ꜱᴘᴇᴄɪꜰɪᴄ ꜰɪʟᴇ ꜰʀᴏᴍ ᴅʙ.</code>
+- /users - <code>ɢᴇᴛ ʟɪꜱᴛ ᴏꜰ ᴍʏ ᴜꜱᴇʀꜱ ᴀɴᴅ ɪᴅꜱ.</code>
+- /chats - <code>ɢᴇᴛ ʟɪꜱᴛ ᴏꜰ ᴍʏ ᴄʜᴀᴛꜱ ᴀɴᴅ ɪᴅꜱ.</code>
+- /leave  - <code>ʟᴇᴀᴠᴇ ꜰʀᴏᴍ ᴀ ᴄʜᴀᴛ.</code>
+- /disable  -  <code>ᴅɪꜱᴀʙʟᴇ ᴀ ᴄʜᴀᴛ.</code>""",
 
     """• /ban  - <code>ʙᴀɴ ᴀ ᴜꜱᴇʀ.</code>
-• /unban  - <code>ᴜɴʙᴀɴ ᴀ ᴜꜱᴇʀ.</code>
-• /channel - <code>ɢᴇᴛ ʟɪꜱᴛ ᴏꜰ ᴛᴏᴛᴀʟ ᴄᴏɴɴᴇᴄᴛᴇᴅ ɢʀᴏᴜᴘꜱ.</code>
-• /broadcast - <code>ʙʀᴏᴀᴅᴄᴀꜱᴛ ᴀ ᴍᴇꜱꜱᴀɢᴇ ᴛᴏ ᴀʟʟ ᴜꜱᴇʀꜱ.</code>
-• /grp_broadcast - <code>ʙʀᴏᴀᴅᴄᴀsᴛ ᴀ ᴍᴇssᴀɢᴇ ᴛᴏ ᴀʟʟ ᴄᴏɴɴᴇᴄᴛᴇᴅ ɢʀᴏᴜᴘs.</code>
-• /gfilter - <code>ᴀᴅᴅ ɢʟᴏʙᴀʟ ғɪʟᴛᴇʀs.</code>
-• /gfilters - <code>ᴠɪᴇᴡ ʟɪsᴛ ᴏғ ᴀʟʟ ɢʟᴏʙᴀʟ ғɪʟᴛᴇʀs.</code>
-• /delg - <code>ᴅᴇʟᴇᴛᴇ ᴀ sᴘᴇᴄɪғɪᴄ ɢʟᴏʙᴀʟ ғɪʟᴛᴇʀ.</code>
-• /delallg - <code>ᴅᴇʟᴇᴛᴇ ᴀʟʟ Gғɪʟᴛᴇʀs ғʀᴏᴍ ᴛʜᴇ ʙᴏᴛ's ᴅᴀᴛᴀʙᴀsᴇ.</code>
-• /deletefiles - <code>ᴅᴇʟᴇᴛᴇ CᴀᴍRɪᴘ ᴀɴᴅ PʀᴇDVD ғɪʟᴇs ғʀᴏᴍ ᴛʜᴇ ʙᴏᴛ's ᴅᴀᴛᴀʙᴀsᴇ.</code>
-• /send - <code>ꜱᴇɴᴅ ᴍᴇꜱꜱᴀɢᴇ ᴛᴏ ᴀ ᴘᴀʀᴛɪᴄᴜʟᴀʀ ᴜꜱᴇʀ.</code>""",
+- /unban  - <code>ᴜɴʙᴀɴ ᴀ ᴜꜱᴇʀ.</code>
+- /channel - <code>ɢᴇᴛ ʟɪꜱᴛ ᴏꜰ ᴛᴏᴛᴀʟ ᴄᴏɴɴᴇᴄᴛᴇᴅ ɢʀᴏᴜᴘꜱ.</code>
+- /broadcast - <code>ʙʀᴏᴀᴅᴄᴀꜱᴛ ᴀ ᴍᴇꜱꜱᴀɢᴇ ᴛᴏ ᴀʟʟ ᴜꜱᴇʀꜱ.</code>
+- /grp_broadcast - <code>ʙʀᴏᴀᴅᴄᴀsᴛ ᴀ ᴍᴇssᴀɢᴇ ᴛᴏ ᴀʟʟ ᴄᴏɴɴᴇᴄᴛᴇᴅ ɢʀᴏᴜᴘs.</code>
+- /gfilter - <code>ᴀᴅᴅ ɢʟᴏʙᴀʟ ғɪʟᴛᴇʀs.</code>
+- /gfilters - <code>ᴠɪᴇᴡ ʟɪsᴛ ᴏғ ᴀʟʟ ɢʟᴏʙᴀʟ ғɪʟᴛᴇʀs.</code>
+- /delg - <code>ᴅᴇʟᴇᴛᴇ ᴀ sᴘᴇᴄɪғɪᴄ ɢʟᴏʙᴀʟ ғɪʟᴛᴇʀ.</code>
+- /delallg - <code>ᴅᴇʟᴇᴛᴇ ᴀʟʟ Gғɪʟᴛᴇʀs ғʀᴏᴍ ᴛʜᴇ ʙᴏᴛ's ᴅᴀᴛᴀʙᴀsᴇ.</code>
+- /deletefiles - <code>ᴅᴇʟᴇᴛᴇ CᴀᴍRɪᴘ ᴀɴᴅ PʀᴇDVD ғɪʟᴇs ғʀᴏᴍ ᴛʜᴇ ʙᴏᴛ's ᴅᴀᴛᴀʙᴀsᴇ.</code>
+- /send - <code>ꜱᴇɴᴅ ᴍᴇꜱꜱᴀɢᴇ ᴛᴏ ᴀ ᴘᴀʀᴛɪᴄᴜʟᴀʀ ᴜꜱᴇʀ.</code>""",
 
     """• /restart - <code>ʀᴇꜱᴛᴀʀᴛ ᴛʜᴇ ʙᴏᴛ.</code>""",
 
     """<b>🔑 ᴀᴘɪ ᴏᴡɴᴇʀ ᴄᴏᴍᴍᴀɴᴅꜱ</b>
 
-• /giveapi - <code>ᴜꜱᴇʀ_ɪᴅ ʙᴇᴛᴀ|ʙᴜꜱɪɴᴇꜱꜱ [ᴅᴀʏꜱ]</code>
-• /revokeapi - <code>ᴜꜱᴇʀ_ɪᴅ [ʀᴇᴀꜱᴏɴ]</code>
-• /apiinfo - <code>ᴜꜱᴇʀ_ɪᴅ</code>
-• /apiusers - <code>ᴀʟʟ ᴀᴘɪ ᴋᴇʏꜱ</code>
-• /apisales - <code>ꜱᴀʟᴇꜱ + ʀᴇᴠᴇɴᴜᴇ</code>
-• /syncapi - <code>ꜱʏɴᴄ ᴍᴏᴠɪᴇꜱ ᴛᴏ ᴀᴘɪ ᴅʙ</code>""",
+- /giveapi - <code>ᴜꜱᴇʀ_ɪᴅ ʙᴇᴛᴀ|ʙᴜꜱɪɴᴇꜱꜱ [ᴅᴀʏꜱ]</code>
+- /revokeapi - <code>ᴜꜱᴇʀ_ɪᴅ [ʀᴇᴀꜱᴏɴ]</code>
+- /apiinfo - <code>ᴜꜱᴇʀ_ɪᴅ</code>
+- /apiusers - <code>ᴀʟʟ ᴀᴘɪ ᴋᴇʏꜱ</code>
+- /apisales - <code>ꜱᴀʟᴇꜱ + ʀᴇᴠᴇɴᴜᴇ</code>
+- /syncapi - <code>ꜱʏɴᴄ ᴍᴏᴠɪᴇꜱ ᴛᴏ ᴀᴘɪ ᴅʙ</code>""",
 
     """<b>⚡ ᴀᴜᴛᴏ ɪɴᴅᴇx (ᴜsᴇʀʙᴏᴛ)</b>
 
-• /login - <code>ᴘʜᴏɴᴇ sᴇ ᴜsᴇʀʙᴏᴛ ʟᴏɢɪɴ</code>
-• /setsession - <code>sᴛʀɪɴɢ sᴇssɪᴏɴ sᴇᴛ ᴋᴀʀᴏ</code>
-• /logout - <code>ᴜsᴇʀʙᴏᴛ sᴇssɪᴏɴ ʜᴀᴛᴀᴏ</code>
-• /autoindex - <code>sᴛᴀᴛᴜs / ᴏɴ / ᴏғғ</code>
-• /indexall - <code>&lt;source&gt; [dest] – channel ke saare videos index (API+DB, duplicate skip, resume)</code>
-• /indexstatus · /indexstop - <code>index progress / roko</code>
-• /apidedupe · /apienrich - <code>API duplicate hatao / TMDB poster+name+year+id do</code>
-• /addindex - <code>sᴏᴜʀᴄᴇ ᴅᴇsᴛɪɴᴀᴛɪᴏɴ ʀᴏᴜᴛᴇ ᴀᴅᴅ</code>
-• /delindex - <code>ʀᴏᴜᴛᴇ ʜᴀᴛᴀᴏ</code>
-• /listindex - <code>sᴀᴀʀᴇ ʀᴏᴜᴛᴇs</code>"""
+- /login - <code>ᴘʜᴏɴᴇ sᴇ ᴜsᴇʀʙᴏᴛ ʟᴏɢɪɴ</code>
+- /setsession - <code>sᴛʀɪɴɢ sᴇssɪᴏɴ sᴇᴛ ᴋᴀʀᴏ</code>
+- /logout - <code>ᴜsᴇʀʙᴏᴛ sᴇssɪᴏɴ ʜᴀᴛᴀᴏ</code>
+- /autoindex - <code>sᴛᴀᴛᴜs / ᴏɴ / ᴏғғ</code>
+- /indexall - <code>&lt;source&gt; [dest] – channel ke saare videos index (API+DB, duplicate skip, resume)</code>
+- /indexstatus · /indexstop - <code>index progress / roko</code>
+- /apidedupe · /apienrich - <code>API duplicate hatao / TMDB poster+name+year+id do</code>
+- /addindex - <code>sᴏᴜʀᴄᴇ ᴅᴇsᴛɪɴᴀᴛɪᴏɴ ʀᴏᴜᴛᴇ ᴀᴅᴅ</code>
+- /delindex - <code>ʀᴏᴜᴛᴇ ʜᴀᴛᴀᴏ</code>
+- /listindex - <code>sᴀᴀʀᴇ ʀᴏᴜᴛᴇs</code>"""
 ]
-
-
 
 # ============================
 # Logs Configuration
@@ -278,60 +272,50 @@ LOG_STR += f"📝 CUSTOM_FILE_CAPTION: {'✅ Enabled: ' + CUSTOM_FILE_CAPTION if
 LOG_STR += f"📚 LONG_IMDB_DESCRIPTION: {'✅ Extended plot enabled' if LONG_IMDB_DESCRIPTION else '❌ Short plot'}\n"
 LOG_STR += f"🔤 SPELL_CHECK_REPLY: {'✅ Smart suggestions enabled' if SPELL_CHECK_REPLY else '❌ Disabled'}\n"
 
-
 # ============================
 # API Key Selling + Payment Gateway
 # ============================
-# Owners = OWNERID + every numeric id in ADMINS. They can give / remove / extend API keys.
 API_OWNERS = sorted({OWNERID, *[a for a in ADMINS if isinstance(a, int)]})
-
-# Payment gateway: https://betapaymentgateway.up.railway.app/  (dashboard se API key lo)
 PAYMENT_BASE_URL = environ.get('PAYMENT_BASE_URL', 'https://betapaymentgateway.up.railway.app').rstrip('/')
 PAYMENT_API_KEY = environ.get('PAYMENT_API_KEY', '')
-# Gateway "customerEmail" maangta hai, Telegram users ke paas email nahi hota -> ek default email do
 PAYMENT_CUSTOMER_EMAIL = environ.get('PAYMENT_CUSTOMER_EMAIL', '')
-PAYMENT_ORDER_TTL = int(environ.get('PAYMENT_ORDER_TTL', '900'))   # seconds (15 min) payment ke liye
-
-# Sales logger: har API sale ki detail (user, plan, amount, order id) yahan aati hai.
-# Khali chhodo to LOG_CHANNEL use hoga.
+PAYMENT_ORDER_TTL = int(environ.get('PAYMENT_ORDER_TTL', '900'))
 SALES_LOG_CHANNEL = int(environ.get('SALES_LOG_CHANNEL', '0') or 0) or LOG_CHANNEL
 
-# Plans (1 month = 30 days). Price/limit yahan se change karo.
 API_PLANS = {
     'beta': {
         'name': 'Beta Plan', 'emoji': '🥉', 'price': int(environ.get('BETA_PLAN_PRICE', '50')),
-        'months': 3, 'days': 90, 'daily_limit': int(environ.get('BETA_DAILY_LIMIT', '0')),   # 0 = UNLIMITED
+        'months': 3, 'days': 90, 'daily_limit': int(environ.get('BETA_DAILY_LIMIT', '0')),
     },
     'business': {
         'name': 'Business Plan', 'emoji': '💼', 'price': int(environ.get('BUSINESS_PLAN_PRICE', '110')),
-        'months': 9, 'days': 270, 'daily_limit': int(environ.get('BUSINESS_DAILY_LIMIT', '0')),   # 0 = UNLIMITED
+        'months': 9, 'days': 270, 'daily_limit': int(environ.get('BUSINESS_DAILY_LIMIT', '0')),
     },
 }
-# Sales post (jaisa screenshot mein hai): 'New API Purchase!' + footer links + Buy Now button
-SALES_BOT_USERNAME = environ.get('SALES_BOT_USERNAME', 'Movie_box_xbot').strip().lstrip('@')   # Buy Now button -> https://t.me/<ye>
+SALES_BOT_USERNAME = environ.get('SALES_BOT_USERNAME', 'Movie_box_xbot').strip().lstrip('@')
 SALES_FOOTER = environ.get('SALES_FOOTER', '@Movie_box_xbot || @BETABOT_HUB || @betabot_support')
 SALES_BUTTON_TEXT = environ.get('SALES_BUTTON_TEXT', '• Buy Now •')
-API_KEY_SECRET = environ.get('API_KEY_SECRET', '') or environ.get('BOT_TOKEN', '')  # key ko DB me encrypt karne ke liye
-API_PUBLIC_URL = URL  # website/bot ka public base url (FQDN se banta hai)
+API_KEY_SECRET = environ.get('API_KEY_SECRET', '') or environ.get('BOT_TOKEN', '')
+API_PUBLIC_URL = URL
 
-# ---- Website admin panel  ( https://YOUR_DOMAIN/admin ) ----
-# Owner / admin logs in here and uploads videos (with a name). The panel stays OFF until a password is set.
 ADMIN_PANEL_USER = environ.get('ADMIN_PANEL_USER', 'admin').strip()
 ADMIN_PANEL_PASSWORD = environ.get('ADMIN_PANEL_PASSWORD', '')
 ADMIN_SESSION_HOURS = int(environ.get('ADMIN_SESSION_HOURS', '12') or 12)
-ADMIN_UPLOAD_MAX_GB = float(environ.get('ADMIN_UPLOAD_MAX_GB', '2') or 2)   # Telegram bots can send up to 2 GB per file
+ADMIN_UPLOAD_MAX_GB = float(environ.get('ADMIN_UPLOAD_MAX_GB', '2') or 2)
 
-# ---- API security / speed knobs ----
-API_ACCEPT_LEGACY_KEYS = is_enabled(environ.get('API_ACCEPT_LEGACY_KEYS', 'True'), True)  # purani lambi keys (32 char) chalti rahein
-API_ALLOW_QUERY_KEY = is_enabled(environ.get('API_ALLOW_QUERY_KEY', 'False'), False)      # ?api_key= (URL/log mein leak hota hai, isliye OFF)
-API_ALLOWED_ORIGINS = [o.strip().rstrip('/') for o in environ.get('API_ALLOWED_ORIGINS', '*').split(',') if o.strip()]  # CORS
-API_BURST_PER_SEC = int(environ.get('API_BURST_PER_SEC', '10') or 10)     # ek key se max requests/second (burst)
-API_KEY_CACHE_TTL = int(environ.get('API_KEY_CACHE_TTL', '20') or 20)     # valid key RAM cache seconds (DB load kam)
-API_SEARCH_CACHE_TTL = int(environ.get('API_SEARCH_CACHE_TTL', '30') or 30)  # search result RAM cache seconds
+API_ACCEPT_LEGACY_KEYS = is_enabled(environ.get('API_ACCEPT_LEGACY_KEYS', 'True'), True)
+API_ALLOW_QUERY_KEY = is_enabled(environ.get('API_ALLOW_QUERY_KEY', 'False'), False)
+API_ALLOWED_ORIGINS = [o.strip().rstrip('/') for o in environ.get('API_ALLOWED_ORIGINS', '*').split(',') if o.strip()]
+API_BURST_PER_SEC = int(environ.get('API_BURST_PER_SEC', '10') or 10)
+API_KEY_CACHE_TTL = int(environ.get('API_KEY_CACHE_TTL', '20') or 20)
+API_SEARCH_CACHE_TTL = int(environ.get('API_SEARCH_CACHE_TTL', '30') or 30)
 
-# Fail fast if required secrets are missing (no hard-coded credentials in source)
 _missing = [n for n, v in (('API_ID', API_ID), ('API_HASH', API_HASH), ('BOT_TOKEN', BOT_TOKEN), ('DATABASE_URI', DATABASE_URI)) if not v]
 if _missing:
     raise SystemExit(f"Missing required environment variables: {', '.join(_missing)}")
 if not DATABASE_URI2:
     DATABASE_URI2 = DATABASE_URI
+if not DATABASE_URI3:
+    DATABASE_URI3 = DATABASE_URI2
+if not DATABASE_URI4:
+    DATABASE_URI4 = DATABASE_URI3
