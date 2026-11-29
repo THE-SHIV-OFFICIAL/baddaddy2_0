@@ -27,7 +27,7 @@ from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 # ---------------------------------------------------------
 saveMedia = None
-tempDict = {'indexDB': DATABASE_URI}
+tempDict = {'indexDB': DATABASE_URI2 or DATABASE_URI}
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -129,8 +129,9 @@ ALL_MEDIA_MODELS = [m for _, _, m in ALL_DB_PAIRS]
 
 
 async def _pick_available_model():
-    """Pick the first DB that still has free space (< 460 MB used on 512 MB M0 cluster)."""
-    for idx, (_uri, _db_obj, _model) in enumerate(ALL_DB_PAIRS, start=1):
+    """Prefer DB 2 -> DB 3 -> DB 4 first so DB 1 stays free for users/chats, fallback to DB 1."""
+    ordered_pairs = ALL_DB_PAIRS[1:] + ALL_DB_PAIRS[:1] if len(ALL_DB_PAIRS) > 1 else ALL_DB_PAIRS
+    for _uri, _db_obj, _model in ordered_pairs:
         try:
             stats = await _db_obj.command("dbstats")
             used_mb = (stats.get("dataSize", 0) + stats.get("indexSize", 0)) / (1024 * 1024)
@@ -145,14 +146,14 @@ async def choose_mediaDB():
     """Choose active DB model based on tempDict['indexDB'] or free storage."""
     global saveMedia
     uri = tempDict.get('indexDB')
-    if uri == DATABASE_URI:
-        saveMedia = Media
-    elif uri == DATABASE_URI2:
+    if uri == DATABASE_URI2:
         saveMedia = Media2
     elif uri == DATABASE_URI3:
         saveMedia = Media3
     elif uri == DATABASE_URI4:
         saveMedia = Media4
+    elif uri == DATABASE_URI:
+        saveMedia = Media
     else:
         saveMedia = await _pick_available_model()
 
@@ -229,7 +230,7 @@ def _caption_text(caption):
 
 
 async def save_file(bot, media, notify=True):
-    """Save file in database with automatic multi-DB space failover (DB1 -> DB2 -> DB3 -> DB4)."""
+    """Save file in database with automatic multi-DB space failover (DB2 -> DB3 -> DB4 -> DB1)."""
     file_id, file_ref = unpack_new_file_id(media.file_id)
     file_name = re.sub(r"(_|\-|\.|\+)", " ", str(media.file_name))
     try:
@@ -275,7 +276,8 @@ async def save_file(bot, media, notify=True):
         except Exception as commit_err:
             # If current DB hit quota/write error, try remaining DBs automatically
             saved = False
-            for fallback_model in ALL_MEDIA_MODELS:
+            ordered_models = ALL_MEDIA_MODELS[1:] + ALL_MEDIA_MODELS[:1] if len(ALL_MEDIA_MODELS) > 1 else ALL_MEDIA_MODELS
+            for fallback_model in ordered_models:
                 if fallback_model is target_model:
                     continue
                 try:
